@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Phonics Critters!</title>
+    <link rel="stylesheet" href="css/styles.css" />
+    <script defer src="js/mic.js"></script>
+    <script defer src="js/curriculum.js"></script>
+    <script defer src="js/app.js"></script>
+  </head>
+  <body>
+    <main class="pc-shell">
+      <header class="pc-top">
+        <div class="pc-pill" id="pc-coins">🪙 0</div>
+        <div class="pc-pill" id="pc-critter">🐰 Sunny Bunny</div>
+        <button class="pc-btn-icon" id="pc-speak-btn" type="button" aria-label="Hear sound again">🔊</button>
+      </header>
+
+      <section class="pc-stage">
+        <div class="pc-story-emoji" id="pc-story-emoji">🐻</div>
+        <p class="pc-story-prompt" id="pc-story-prompt">Tap 🔊 to hear the sound!</p>
+        <div class="pc-choices" id="pc-choices"></div>
+        <div class="pc-mic-row" id="pc-mic-row" hidden>
+          <button class="pc-mic-btn" id="pc-mic-btn" type="button">🎤 Say it loud to wake the critter!</button>
+          <div class="pc-mic-meter"><div class="pc-mic-fill" id="pc-mic-fill"></div></div>
+        </div>
+        <div class="pc-feedback" id="pc-feedback"></div>
+      </section>
+    </main>
+  </body>
+</html>

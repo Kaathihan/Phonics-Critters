@@ -1,0 +1,92 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: "Nunito", "Trebuchet MS", sans-serif;
+  background: linear-gradient(180deg, #b8f2ff 0%, #e7f9d4 100%);
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  color: #2b2d42;
+}
+.pc-shell {
+  width: min(94vw, 520px);
+  background: #ffffff;
+  border-radius: 28px;
+  padding: 20px;
+  box-shadow: 0 14px 36px rgba(43, 45, 66, 0.14);
+}
+.pc-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.pc-pill {
+  background: #fff3bf;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-weight: 800;
+  font-size: 16px;
+}
+.pc-btn-icon {
+  border: none;
+  background: #ffd43b;
+  border-radius: 999px;
+  width: 46px;
+  height: 46px;
+  font-size: 22px;
+  cursor: pointer;
+}
+.pc-stage { text-align: center; }
+.pc-story-emoji { font-size: 64px; margin: 8px 0; }
+.pc-story-prompt { font-size: 20px; font-weight: 800; margin: 0 0 18px; }
+.pc-choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.pc-choice-btn {
+  border: 3px solid #dee2e6;
+  background: #f8f9fa;
+  border-radius: 20px;
+  padding: 18px 8px;
+  font-size: 32px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.pc-choice-btn:active { transform: scale(0.96); }
+.pc-choice-btn.is-wrong { opacity: 0.45; }
+.pc-mic-row { margin-top: 12px; }
+.pc-mic-btn {
+  border: none;
+  background: #74c0fc;
+  color: #183153;
+  font-weight: 800;
+  padding: 10px 16px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.pc-mic-meter {
+  height: 10px;
+  background: #e9ecef;
+  border-radius: 999px;
+  margin-top: 8px;
+  overflow: hidden;
+}
+.pc-mic-fill {
+  height: 100%;
+  width: 0%;
+  background: #51cf66;
+  transition: width 0.08s linear;
+}
+.pc-feedback {
+  min-height: 28px;
+  font-size: 18px;
+  font-weight: 800;
+  color: #2f9e44;
+  margin-top: 10px;
+}

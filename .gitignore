@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Secrets & local environment
+.env
+.env.*
+*.key
+*.pem
+*secret*
+secrets*.json
+
+# Temporary / test artifacts
+*.log
+tmp/
+/tmp/
