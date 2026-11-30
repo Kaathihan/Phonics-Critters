@@ -27,3 +27,11 @@ Build **Phonics Critters!**, a companion offline-first browser game for pre-read
 1. Playtest locally (`python3 -m http.server 8090` in `/Users/kaathihan/Documents/PhonicsCritters` → `http://localhost:8090`) on MacBook/iPhone.
 2. Upgrade `audio/voice/*.m4a` to Gemini 3.8 Flash TTS (`Kore`) once daily quota is available.
 3. Add `cloudflare/worker.js` if you want to host a private family URL (ask user before deploying).
+
+---
+
+## Update 2026-11-30: portable tests, CI, public demo
+- Unit tests no longer hardcode `/Users/kaathihan/...`; run from the repo root with `node tests/run-node.js tests/unit/<file>.js` (jsc still works).
+- E2E harness resolves the project root from its own path and accepts `CHROME_BIN` (verified with headless Chromium on Linux).
+- `.github/workflows/ci.yml` runs unit + E2E on every push; `.github/workflows/pages.yml` publishes only `index.html`, `css/`, `js/`, `audio/` to GitHub Pages.
+- On `*.github.io` the app skips `/api/log` remote sync (no backend there); self-hosted Worker deployments are unchanged.

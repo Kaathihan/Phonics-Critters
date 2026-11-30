@@ -201,7 +201,9 @@
   }
 
   document.addEventListener('DOMContentLoaded', function () {
-    if (root.location && (root.location.protocol === 'http:' || root.location.protocol === 'https:')) {
+    // The public GitHub Pages demo has no /api/log backend, so keep progress local there.
+    var isStaticDemo = root.location && /\.github\.io$/i.test(root.location.hostname || '');
+    if (root.location && !isStaticDemo && (root.location.protocol === 'http:' || root.location.protocol === 'https:')) {
       Telemetry.configureRemoteSync({ endpointUrl: '/api/log' });
     }
     updateHeader();

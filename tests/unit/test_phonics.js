@@ -1,9 +1,11 @@
+// Run from the repo root: jsc tests/unit/test_phonics.js  or  node tests/run-node.js tests/unit/test_phonics.js
+var ROOT = (typeof globalThis.CRITTERS_ROOT === 'string' && globalThis.CRITTERS_ROOT) || '.';
 /* Unit checks for Phonics Critters (JavaScriptCore `jsc`) */
 var globalThis = this;
-load('/Users/kaathihan/Documents/PhonicsCritters/js/storage.js');
-load('/Users/kaathihan/Documents/PhonicsCritters/js/voice.js');
-load('/Users/kaathihan/Documents/PhonicsCritters/js/mic.js');
-load('/Users/kaathihan/Documents/PhonicsCritters/js/curriculum.js');
+load(ROOT + '/js/storage.js');
+load(ROOT + '/js/voice.js');
+load(ROOT + '/js/mic.js');
+load(ROOT + '/js/curriculum.js');
 
 function assert(cond, msg) {
   if (!cond) throw new Error('Assertion failed: ' + msg);
