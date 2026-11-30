@@ -2,8 +2,6 @@
 
 A small, offline-friendly browser game for young pre-readers to explore letter sounds, phonics, and first words through stories and collectible critters.
 
-**[Play it in your browser](https://kaathihan.github.io/Phonics-Critters/)** (the optional mic check only measures volume; nothing is recorded or uploaded, and progress stays on your device)
-
 [![tests](https://github.com/Kaathihan/Phonics-Critters/actions/workflows/ci.yml/badge.svg)](https://github.com/Kaathihan/Phonics-Critters/actions/workflows/ci.yml)
 
 ![Phonics Critters: a bunny and a duck card above letter tiles B, D and A](docs/preview.jpg)

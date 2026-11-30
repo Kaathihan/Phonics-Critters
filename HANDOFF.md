@@ -33,5 +33,5 @@ Build **Phonics Critters!**, a companion offline-first browser game for pre-read
 ## Update 2026-11-30: portable tests, CI, public demo
 - Unit tests no longer hardcode `/Users/kaathihan/...`; run from the repo root with `node tests/run-node.js tests/unit/<file>.js` (jsc still works).
 - E2E harness resolves the project root from its own path and accepts `CHROME_BIN` (verified with headless Chromium on Linux).
-- `.github/workflows/ci.yml` runs unit + E2E on every push; `.github/workflows/pages.yml` publishes only `index.html`, `css/`, `js/`, `audio/` to GitHub Pages.
+- `.github/workflows/ci.yml` runs unit + E2E on every push (no public Pages demo for Phonics by choice).
 - On `*.github.io` the app skips `/api/log` remote sync (no backend there); self-hosted Worker deployments are unchanged.
