@@ -110,6 +110,7 @@
     currentRound = Curriculum.generateRound(profile.stage);
     var emojiEl = document.getElementById('pc-story-emoji');
     var promptEl = document.getElementById('pc-story-prompt');
+    var tilesEl = document.getElementById('pc-sound-tiles');
     var choicesEl = document.getElementById('pc-choices');
     var feedbackEl = document.getElementById('pc-feedback');
     var micRow = document.getElementById('pc-mic-row');
@@ -123,6 +124,25 @@
     promptEl.textContent = currentRound.displayHint;
     feedbackEl.textContent = '';
     choicesEl.innerHTML = '';
+
+    if (tilesEl) {
+      tilesEl.innerHTML = '';
+      var tiles = Array.isArray(currentRound.soundTiles) ? currentRound.soundTiles : [];
+      tilesEl.hidden = currentRound.stage === 0 || tiles.length <= 1;
+      tiles.forEach(function (tile) {
+        var tBtn = document.createElement('button');
+        tBtn.type = 'button';
+        tBtn.className = 'pc-sound-tile';
+        tBtn.textContent = tile.letter;
+        tBtn.addEventListener('click', function () {
+          audioUnlocked = true;
+          Voice.unlock();
+          AudioSfx.play('click');
+          Voice.speakText(tile.sound);
+        });
+        tilesEl.appendChild(tBtn);
+      });
+    }
 
     currentRound.choices.forEach(function (card, idx) {
       var btn = document.createElement('button');

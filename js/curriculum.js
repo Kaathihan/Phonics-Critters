@@ -33,28 +33,24 @@
   ];
 
   var CVC_WORDS = [
-    { word: 'CAT', sounds: 'kuh ah tuh', emoji: '🐱' },
-    { word: 'DOG', sounds: 'duh aw guh', emoji: '🐶' },
-    { word: 'SUN', sounds: 'sss uh nnn', emoji: '☀️' },
-    { word: 'BUG', sounds: 'buh uh guh', emoji: '🐞' },
-    { word: 'PIG', sounds: 'puh ih guh', emoji: '🐷' },
-    { word: 'HAT', sounds: 'huh ah tuh', emoji: '🎩' }
-  ];
-
-  var STORY_INTROS = [
-    'is looking for its magic letter!',
-    'wants a snack that starts with',
-    'found a treasure door for'
+    { word: 'CAT', letters: ['C', 'A', 'T'], sounds: ['kuh', 'ah', 'tuh'], family: '-at', emoji: '🐱' },
+    { word: 'HAT', letters: ['H', 'A', 'T'], sounds: ['huh', 'ah', 'tuh'], family: '-at', emoji: '🎩' },
+    { word: 'BAT', letters: ['B', 'A', 'T'], sounds: ['buh', 'ah', 'tuh'], family: '-at', emoji: '🦇' },
+    { word: 'DOG', letters: ['D', 'O', 'G'], sounds: ['duh', 'aw', 'guh'], family: '-og', emoji: '🐶' },
+    { word: 'LOG', letters: ['L', 'O', 'G'], sounds: ['lll', 'aw', 'guh'], family: '-og', emoji: '🪵' },
+    { word: 'SUN', letters: ['S', 'U', 'N'], sounds: ['sss', 'uh', 'nnn'], family: '-un', emoji: '☀️' },
+    { word: 'BUG', letters: ['B', 'U', 'G'], sounds: ['buh', 'uh', 'guh'], family: '-ug', emoji: '🐞' },
+    { word: 'PIG', letters: ['P', 'I', 'G'], sounds: ['puh', 'ih', 'guh'], family: '-ig', emoji: '🐷' }
   ];
 
   var lastKey = '';
-  var introIdx = 0;
 
   function generateRound(stage, rng) {
     var st = Math.max(0, Math.min(2, Number(stage) || 0));
     var r = typeof rng === 'function' ? rng : Math.random;
 
-    if (st === 2) {
+    // Stage 1 (Sound It Out / Blending) & Stage 2 (Rhyming Word Families)
+    if (st >= 1) {
       var wordPool = CVC_WORDS.filter(function (w) { return w.word !== lastKey; });
       var targetWord = wordPool[Math.floor(r() * wordPool.length) % wordPool.length];
       lastKey = targetWord.word;
@@ -67,20 +63,27 @@
       }
       wordPicks.sort(function () { return r() - 0.5; });
 
+      var soundTiles = targetWord.letters.map(function (ltr, i) {
+        return { letter: ltr, sound: targetWord.sounds[i] || ltr };
+      });
+      var blendStr = targetWord.sounds.join('... ');
+
       return {
-        stage: 2,
-        mode: 'cvc_picture',
+        stage: st,
+        mode: st === 1 ? 'sound_blend' : 'word_family',
         target: { key: targetWord.word, label: targetWord.emoji, word: targetWord.word, emoji: targetWord.emoji },
         choices: wordPicks.map(function (w) {
           return { key: w.word, label: w.emoji, word: w.word, emoji: w.emoji };
         }),
+        soundTiles: soundTiles,
         displayEmoji: '✨',
-        displayHint: targetWord.word,
+        displayHint: st === 1 ? 'Tap each letter to sound it out!' : 'Family ' + targetWord.family + ' — ' + targetWord.word,
         voiceClip: 'cvc_' + targetWord.word,
-        spokenPrompt: 'Spell it with me! ' + targetWord.sounds + '! That makes ' + targetWord.word + '! Tap the ' + targetWord.word + '!'
+        spokenPrompt: 'Sound it out! ' + blendStr + '... That makes ' + targetWord.word + '! Tap the ' + targetWord.word + '!'
       };
     }
 
+    // Stage 0: Letter Sounds (sound -> letter)
     var pool = LETTER_CARDS.filter(function (c) { return c.letter !== lastKey; });
     var target = pool[Math.floor(r() * pool.length) % pool.length];
     lastKey = target.letter;
@@ -93,25 +96,18 @@
     }
     picks.sort(function () { return r() - 0.5; });
 
-    var intro = STORY_INTROS[introIdx % STORY_INTROS.length];
-    introIdx += 1;
-
-    var spoken =
-      st === 0
-        ? 'Our ' + target.word + ' friend loves the ' + target.sound + ' sound! Tap the letter for ' + target.word + '!'
-        : target.word + ' ' + intro + ' Which letter starts ' + target.word + '?';
-
     return {
-      stage: st,
-      mode: st === 0 ? 'letter_sound' : 'beginning_letter',
+      stage: 0,
+      mode: 'letter_sound',
       target: { key: target.letter, label: target.letter, word: target.word, emoji: target.emoji },
       choices: picks.map(function (c) {
-        return { key: c.letter, label: c.letter, word: c.word, emoji: c.emoji };
+        return { key: c.letter, label: c.letter, word: c.word, emoji: c.emoji, sound: c.sound };
       }),
+      soundTiles: [{ letter: target.letter, sound: target.sound }],
       displayEmoji: target.emoji,
-      displayHint: st === 0 ? target.word + ' (' + target.sound + ')' : target.word,
+      displayHint: target.word + ' (' + target.sound + ')',
       voiceClip: 'letter_' + target.letter,
-      spokenPrompt: spoken
+      spokenPrompt: target.word + ' starts with the ' + target.sound + ' sound! Tap the letter that says ' + target.sound + '!'
     };
   }
 

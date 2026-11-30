@@ -47,12 +47,14 @@ CLIPS: dict[str, str] = {
     "letter_X": "Xylophone starts with the ks sound! Tap the letter X!",
     "letter_Y": "Yak starts with the yuh sound! Tap the letter Y!",
     "letter_Z": "Zebra starts with the zzz sound! Tap the letter Z!",
-    "cvc_CAT": "Spell it with me! kuh, ah, tuh! That makes CAT! Tap the cat!",
-    "cvc_DOG": "Spell it with me! duh, aw, guh! That makes DOG! Tap the dog!",
-    "cvc_SUN": "Spell it with me! sss, uh, nnn! That makes SUN! Tap the sun!",
-    "cvc_BUG": "Spell it with me! buh, uh, guh! That makes BUG! Tap the bug!",
-    "cvc_PIG": "Spell it with me! puh, ih, guh! That makes PIG! Tap the pig!",
-    "cvc_HAT": "Spell it with me! huh, ah, tuh! That makes HAT! Tap the hat!",
+    "cvc_CAT": "Sound it out! kuh, ah, tuh! That makes CAT! Tap the cat!",
+    "cvc_HAT": "Sound it out! huh, ah, tuh! That makes HAT! Tap the hat!",
+    "cvc_BAT": "Sound it out! buh, ah, tuh! That makes BAT! Tap the bat!",
+    "cvc_DOG": "Sound it out! duh, aw, guh! That makes DOG! Tap the dog!",
+    "cvc_LOG": "Sound it out! lll, aw, guh! That makes LOG! Tap the log!",
+    "cvc_SUN": "Sound it out! sss, uh, nnn! That makes SUN! Tap the sun!",
+    "cvc_BUG": "Sound it out! buh, uh, guh! That makes BUG! Tap the bug!",
+    "cvc_PIG": "Sound it out! puh, ih, guh! That makes PIG! Tap the pig!",
 }
 
 

@@ -1,0 +1,527 @@
+/**
+ * Phonics Critters! — Private Family Arcade & Telemetry Cloudflare Worker
+ *
+ * Bindings required:
+ *   - env.PHONICS_DATA   (KV Namespace storing `asset:*`, `latest:*`, `log:*`)
+ *   - env.FAMILY_CODE  (Secret string for family play access)
+ *   - env.ADMIN_TOKEN  (Secret string for private /admin & /api/admin/logs access)
+ */
+
+const SEC_HEADERS = {
+  'X-Robots-Tag': 'noindex, nofollow, noarchive',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer'
+};
+
+const MAX_LOG_BYTES = 262144; // 256 KiB
+const LOG_TTL_SECONDS = 60 * 60 * 24 * 90; // 90 days
+
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text)));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function timingSafeEqualStrings(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const enc = new TextEncoder();
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(a)),
+    crypto.subtle.digest('SHA-256', enc.encode(b))
+  ]);
+  return crypto.subtle.timingSafeEqual(ha, hb);
+}
+
+function parseCookies(header) {
+  const out = Object.create(null);
+  if (!header || typeof header !== 'string') return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) out[key] = decodeURIComponent(val);
+  }
+  return out;
+}
+
+function escapeHtml(str) {
+  return String(str === undefined || str === null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function withSecHeaders(headersInit) {
+  const h = new Headers(headersInit || {});
+  for (const [k, v] of Object.entries(SEC_HEADERS)) {
+    if (!h.has(k)) h.set(k, v);
+  }
+  return h;
+}
+
+function jsonResp(obj, status = 200, extraHeaders = {}) {
+  const headers = withSecHeaders({ 'Content-Type': 'application/json; charset=utf-8', ...extraHeaders });
+  return new Response(JSON.stringify(obj), { status, headers });
+}
+
+function htmlResp(html, status = 200, extraHeaders = {}) {
+  const headers = withSecHeaders({ 'Content-Type': 'text/html; charset=utf-8', ...extraHeaders });
+  return new Response(html, { status, headers });
+}
+
+function makeCookie(name, value, maxAgeSec, path = '/') {
+  return `${name}=${encodeURIComponent(value)}; HttpOnly; Secure; SameSite=Lax; Path=${path}; Max-Age=${maxAgeSec}`;
+}
+
+async function isFamilyAuthorized(request, env) {
+  if (!env.FAMILY_CODE) return false;
+  const expectedToken = await sha256Hex(`${env.FAMILY_CODE}:family`);
+  const cookies = parseCookies(request.headers.get('Cookie'));
+  if (cookies.phonics_auth && (await timingSafeEqualStrings(cookies.phonics_auth, expectedToken))) {
+    return true;
+  }
+  const headerCode = request.headers.get('X-Family-Code');
+  if (headerCode && (await timingSafeEqualStrings(headerCode.trim(), env.FAMILY_CODE))) {
+    return true;
+  }
+  return false;
+}
+
+async function isAdminAuthorized(request, env) {
+  if (!env.ADMIN_TOKEN) return false;
+  const expectedToken = await sha256Hex(`${env.ADMIN_TOKEN}:admin`);
+  const cookies = parseCookies(request.headers.get('Cookie'));
+  if (cookies.hoppy_admin && (await timingSafeEqualStrings(cookies.hoppy_admin, expectedToken))) {
+    return true;
+  }
+  const auth = request.headers.get('Authorization') || '';
+  if (auth.startsWith('Bearer ')) {
+    const bearer = auth.slice(7).trim();
+    if (await timingSafeEqualStrings(bearer, env.ADMIN_TOKEN)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function renderPasscodePage(errorMessage = '', kidParam = '') {
+  const errHtml = errorMessage
+    ? `<p class="err" role="alert">${escapeHtml(errorMessage)}</p>`
+    : '';
+  const kidHidden = kidParam
+    ? `<input type="hidden" name="kid" value="${escapeHtml(kidParam)}">`
+    : '';
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>Phonics Critters! — Family Gate</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: 'SF Pro Rounded', 'Nunito', sans-serif; background: linear-gradient(180deg, #B5E8FF 0%, #FFFDF7 100%); color: #2B2D42; }
+    .card { width: min(400px, 90vw); padding: 28px; border-radius: 24px; border: 3px solid #3D314A; background: #FFFDF7; box-shadow: 0 12px 32px rgba(43,45,66,0.14); text-align: center; }
+    .emblem { font-size: 48px; margin-bottom: 6px; }
+    h1 { margin: 0 0 8px; font-size: 26px; }
+    p { margin: 0 0 18px; color: #5C6274; font-size: 15px; }
+    form { display: flex; flex-direction: column; gap: 12px; }
+    input[type="password"] { padding: 12px 14px; border-radius: 14px; border: 3px solid #3D314A; font-size: 18px; text-align: center; font-weight: 800; }
+    button { padding: 12px 18px; border-radius: 16px; border: 3px solid #3D314A; background: linear-gradient(180deg, #69DB7C 0%, #37B24D 100%); color: #fff; font-size: 18px; font-weight: 900; cursor: pointer; box-shadow: 0 4px 0 #3D314A; }
+    .err { color: #E03131; font-weight: 800; margin-top: 12px; margin-bottom: 0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="emblem">🐾</div>
+    <h1>Phonics Critters!</h1>
+    <p>Enter your family passcode to play.</p>
+    <form method="POST" action="/auth/login">
+      ${kidHidden}
+      <input type="password" name="code" placeholder="Family Passcode" autocomplete="off" required autofocus>
+      <button type="submit">Unlock &amp; Play ▶️</button>
+    </form>
+    ${errHtml}
+  </div>
+</body>
+</html>`;
+}
+
+function resolveAssetKey(pathname) {
+  if (pathname === '/' || pathname === '/index.html') return 'asset:index.html';
+  if (pathname === '/css/styles.css') return 'asset:css/styles.css';
+  if (/^\/js\/core\/[a-z0-9_]+\.js$/i.test(pathname)) return `asset:${pathname.slice(1)}`;
+  if (/^\/js\/games\/[a-z0-9_]+\.js$/i.test(pathname)) return `asset:${pathname.slice(1)}`;
+  if (pathname === '/js/app.js') return 'asset:js/app.js';
+  if (/^\/audio\/voice\/[a-z0-9_]+\.m4a$/i.test(pathname)) return `asset:${pathname.slice(1)}`;
+  return null;
+}
+
+function guessContentType(assetKey) {
+  if (assetKey.endsWith('.html')) return 'text/html; charset=utf-8';
+  if (assetKey.endsWith('.css')) return 'text/css; charset=utf-8';
+  if (assetKey.endsWith('.js')) return 'application/javascript; charset=utf-8';
+  if (assetKey.endsWith('.m4a')) return 'audio/mp4';
+  return 'application/octet-stream';
+}
+
+async function serveAsset(request, env, assetKey) {
+  const { value, metadata } = await env.PHONICS_DATA.getWithMetadata(assetKey, { type: 'arrayBuffer' });
+  if (!value) {
+    return new Response('Not Found', { status: 404, headers: withSecHeaders() });
+  }
+  const contentType = (metadata && metadata.contentType) || guessContentType(assetKey);
+  const totalLen = value.byteLength;
+  const rangeHeader = request.headers.get('Range');
+
+  if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+    const [rawStart, rawEnd] = rangeHeader.slice(6).split('-');
+    const start = rawStart ? parseInt(rawStart, 10) : 0;
+    const end = rawEnd ? Math.min(totalLen - 1, parseInt(rawEnd, 10)) : totalLen - 1;
+    if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && start < totalLen) {
+      const slice = value.slice(start, end + 1);
+      const headers = withSecHeaders({
+        'Content-Type': contentType,
+        'Content-Length': String(slice.byteLength),
+        'Content-Range': `bytes ${start}-${end}/${totalLen}`,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'private, max-age=300'
+      });
+      return new Response(slice, { status: 206, headers });
+    }
+  }
+
+  const headers = withSecHeaders({
+    'Content-Type': contentType,
+    'Content-Length': String(totalLen),
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': assetKey === 'asset:index.html' ? 'private, no-cache' : 'private, max-age=300'
+  });
+  return new Response(value, { status: 200, headers });
+}
+
+function sanitizePlayerKey(name) {
+  const cleaned = String(name || 'sprout')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 24);
+  return cleaned || 'sprout';
+}
+
+async function handlePostLog(request, env) {
+  const lenHeader = Number(request.headers.get('Content-Length') || 0);
+  if (lenHeader > MAX_LOG_BYTES) {
+    return jsonResp({ error: 'Payload too large' }, 413);
+  }
+  let rawText;
+  try {
+    rawText = await request.text();
+  } catch (_) {
+    return jsonResp({ error: 'Failed to read body' }, 400);
+  }
+  if (rawText.length > MAX_LOG_BYTES) {
+    return jsonResp({ error: 'Payload too large' }, 413);
+  }
+  let payload;
+  try {
+    payload = JSON.parse(rawText);
+  } catch (_) {
+    return jsonResp({ error: 'Invalid JSON' }, 400);
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return jsonResp({ error: 'Report must be a JSON object' }, 400);
+  }
+
+  const playerName = payload.player && typeof payload.player.name === 'string' ? payload.player.name.slice(0, 24) : 'Sprout';
+  const playerKey = sanitizePlayerKey(playerName);
+  const nowIso = new Date().toISOString();
+  const record = {
+    receivedAt: nowIso,
+    playerKey,
+    report: payload
+  };
+
+  const logKey = `log:${playerKey}:${Date.now()}:${crypto.randomUUID()}`;
+  await Promise.all([
+    env.PHONICS_DATA.put(`latest:${playerKey}`, JSON.stringify(record)),
+    env.PHONICS_DATA.put(logKey, JSON.stringify(record), { expirationTtl: LOG_TTL_SECONDS })
+  ]);
+
+  const attempts = payload.skillSummary && typeof payload.skillSummary.totalEvents === 'number'
+    ? payload.skillSummary.totalEvents
+    : 0;
+  console.log(JSON.stringify({ event: 'telemetry_saved', playerKey, attempts, receivedAt: nowIso }));
+  return jsonResp({ ok: true, playerKey, receivedAt: nowIso });
+}
+
+async function loadAdminData(env) {
+  const [latestList, logList] = await Promise.all([
+    env.PHONICS_DATA.list({ prefix: 'latest:' }),
+    env.PHONICS_DATA.list({ prefix: 'log:' })
+  ]);
+
+  const profiles = await Promise.all(
+    (latestList.keys || []).map(async (k) => {
+      const val = await env.PHONICS_DATA.get(k.name, { type: 'json' });
+      return val || null;
+    })
+  );
+
+  // Newest log keys first (limited to 30 most recent snapshots)
+  const sortedLogKeys = (logList.keys || []).slice().sort((a, b) => (a.name < b.name ? 1 : -1)).slice(0, 30);
+  const recentSnapshots = await Promise.all(
+    sortedLogKeys.map(async (k) => {
+      const val = await env.PHONICS_DATA.get(k.name, { type: 'json' });
+      return val ? { key: k.name, receivedAt: val.receivedAt, playerKey: val.playerKey, totalEvents: val.report?.skillSummary?.totalEvents || 0 } : null;
+    })
+  );
+
+  return {
+    profiles: profiles.filter(Boolean),
+    recentSnapshots: recentSnapshots.filter(Boolean)
+  };
+}
+
+function renderAdminDashboardHtml(data) {
+  const cardsHtml = data.profiles.length === 0
+    ? '<div class="empty">No play sessions synced yet. Once your niece or cousin plays online, their progress appears here automatically!</div>'
+    : data.profiles.map((entry) => {
+        const rep = entry.report || {};
+        const p = rep.player || {};
+        const sum = rep.skillSummary || {};
+        const skills = Array.isArray(sum.skills) ? sum.skills.filter((s) => s.attempts > 0) : [];
+        const needs = Array.isArray(sum.needsPractice) ? sum.needsPractice : [];
+        const events = Array.isArray(rep.telemetryLog) ? rep.telemetryLog.slice(-15).reverse() : [];
+
+        const skillRows = skills.length === 0
+          ? '<tr><td colspan="4">No answered prompts recorded yet.</td></tr>'
+          : skills.map((s) => `<tr><td>${escapeHtml(s.label)}</td><td>${s.correct}/${s.attempts} (${s.accuracyPct}%)</td><td>${(s.avgResponseMs / 1000).toFixed(1)}s</td><td>${s.tapCountRatePct}%</td></tr>`).join('');
+
+        const needsRows = needs.length === 0
+          ? '<li>No missed facts yet!</li>'
+          : needs.map((n) => `<li><strong>${escapeHtml(n.prompt)}</strong> (missed ${n.misses}×)</li>`).join('');
+
+        const evRows = events.length === 0
+          ? '<li>No prompt events yet.</li>'
+          : events.map((ev) => `<li>${ev.correct ? '✅' : '🔁'} <strong>[${escapeHtml(ev.game)}]</strong> ${escapeHtml(ev.prompt)} → ${escapeHtml(ev.chosen)} ${ev.usedTapToCount ? `(👆 ${ev.tapsCounted} taps)` : ''}</li>`).join('');
+
+        return `
+        <section class="profile-card">
+          <div class="profile-head">
+            <div>
+              <h2>🐾 ${escapeHtml(p.name || entry.playerKey)}</h2>
+              <span class="sub">Last synced: ${escapeHtml(entry.receivedAt || '')}</span>
+            </div>
+            <div class="badges">
+              <span class="pill">Level ${escapeHtml(p.currentLevel)}</span>
+              <span class="pill">👑 ${escapeHtml(p.bestDistance || 0)} hops</span>
+              <span class="pill">🪙 ${escapeHtml(p.coins || 0)}</span>
+              <span class="pill">🐾 ${escapeHtml((p.unlockedCritters || []).length)}/12</span>
+              <span class="pill">${sum.overallAccuracyPct !== null && sum.overallAccuracyPct !== undefined ? `${sum.overallAccuracyPct}% accuracy` : 'No accuracy yet'}</span>
+            </div>
+          </div>
+          <h3>Skill Breakdown</h3>
+          <table>
+            <thead><tr><th>Skill</th><th>Score</th><th>Avg Time</th><th>Tap-to-Count</th></tr></thead>
+            <tbody>${skillRows}</tbody>
+          </table>
+          <div class="two-col">
+            <div><h3>Needs Extra Practice</h3><ul>${needsRows}</ul></div>
+            <div><h3>Recent Prompt History</h3><ul>${evRows}</ul></div>
+          </div>
+        </section>`;
+      }).join('');
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>Hoppy Critters — Private Parent Analytics</title>
+  <style>
+    body { margin: 0; padding: 24px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #F4F8FB; color: #2B2D42; }
+    .wrap { max-width: 980px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 24px; }
+    .actions { display: flex; gap: 10px; }
+    .btn { padding: 9px 15px; border-radius: 10px; border: 2px solid #3D314A; background: #FFFDF7; font-weight: 700; text-decoration: none; color: #2B2D42; cursor: pointer; }
+    .profile-card { background: #FFFFFF; border: 2px solid #D0D7DE; border-radius: 18px; padding: 20px; margin-bottom: 20px; box-shadow: 0 4px 14px rgba(0,0,0,0.05); }
+    .profile-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; border-bottom: 1px solid #EAECEF; padding-bottom: 12px; margin-bottom: 14px; }
+    .profile-head h2 { margin: 0 0 4px; }
+    .sub { color: #5C6274; font-size: 13px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pill { padding: 4px 10px; border-radius: 999px; background: #FFF3BF; border: 1.5px solid #3D314A; font-weight: 700; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 14px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #EAECEF; }
+    th { background: #F8F9FA; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.6; }
+    .empty { background: #FFFFFF; border: 2px dashed #ADB5BD; border-radius: 16px; padding: 28px; text-align: center; color: #5C6274; }
+    @media (max-width: 720px) { .two-col { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>🔒 Hoppy Critters — Private Family Play Logs</h1>
+      <div class="actions">
+        <a class="btn" href="/admin">↻ Refresh</a>
+        <a class="btn" href="/api/admin/logs" download="hoppy-critters-logs.json">⬇ Download JSON</a>
+      </div>
+    </header>
+    ${cardsHtml}
+  </div>
+</body>
+</html>`;
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const pathname = url.pathname;
+
+    if (pathname === '/robots.txt') {
+      return new Response('User-agent: *\nDisallow: /\n', {
+        status: 200,
+        headers: withSecHeaders({ 'Content-Type': 'text/plain; charset=utf-8' })
+      });
+    }
+
+    // 1. Admin routes (strictly separate token)
+    if (pathname === '/admin' || pathname === '/api/admin/logs' || pathname === '/api/admin/asset') {
+      const tokenParam = url.searchParams.get('token');
+      if (pathname === '/admin' && tokenParam && env.ADMIN_TOKEN && (await timingSafeEqualStrings(tokenParam, env.ADMIN_TOKEN))) {
+        const cookieVal = await sha256Hex(`${env.ADMIN_TOKEN}:admin`);
+        const headers = withSecHeaders({
+          Location: '/admin',
+          'Set-Cookie': makeCookie('hoppy_admin', cookieVal, 60 * 60 * 24 * 30, '/')
+        });
+        return new Response(null, { status: 302, headers });
+      }
+
+      if (!(await isAdminAuthorized(request, env))) {
+        return jsonResp({ error: 'Unauthorized' }, 401);
+      }
+
+      if (pathname === '/api/admin/asset') {
+        if (request.method !== 'PUT') {
+          return jsonResp({ error: 'Method not allowed' }, 405);
+        }
+        const key = (request.headers.get('X-Asset-Key') || '').trim();
+        if (!key.startsWith('asset:') || resolveAssetKey('/' + key.slice(6)) !== key) {
+          return jsonResp({ error: 'Invalid asset key' }, 400);
+        }
+        const lenHeader = Number(request.headers.get('Content-Length') || 0);
+        if (lenHeader > 1048576) {
+          return jsonResp({ error: 'Asset too large' }, 413);
+        }
+        const buf = await request.arrayBuffer();
+        if (buf.byteLength > 1048576) {
+          return jsonResp({ error: 'Asset too large' }, 413);
+        }
+        const contentType = request.headers.get('Content-Type') || guessContentType(key);
+        await env.PHONICS_DATA.put(key, buf, { metadata: { contentType } });
+        console.log(JSON.stringify({ event: 'asset_uploaded', key, bytes: buf.byteLength }));
+        return jsonResp({ ok: true, key, bytes: buf.byteLength });
+      }
+
+      if (pathname === '/api/admin/logs') {
+        if (request.method === 'GET') {
+          const data = await loadAdminData(env);
+          return jsonResp(data);
+        }
+        return jsonResp({ error: 'Method not allowed' }, 405);
+      }
+
+      const data = await loadAdminData(env);
+      return htmlResp(renderAdminDashboardHtml(data));
+    }
+
+    // 2. Family passcode login endpoints
+    if (pathname === '/auth/login' && request.method === 'POST') {
+      let submittedCode = '';
+      let kid = '';
+      const ct = request.headers.get('Content-Type') || '';
+      if (ct.includes('application/json')) {
+        try {
+          const body = await request.json();
+          submittedCode = typeof body.code === 'string' ? body.code.trim() : '';
+          kid = typeof body.kid === 'string' ? body.kid.trim().slice(0, 20) : '';
+        } catch (_) {}
+      } else {
+        try {
+          const form = await request.formData();
+          submittedCode = String(form.get('code') || '').trim();
+          kid = String(form.get('kid') || '').trim().slice(0, 20);
+        } catch (_) {}
+      }
+
+      if (env.FAMILY_CODE && (await timingSafeEqualStrings(submittedCode, env.FAMILY_CODE))) {
+        const cookieVal = await sha256Hex(`${env.FAMILY_CODE}:family`);
+        const dest = kid ? `/?kid=${encodeURIComponent(kid)}` : '/';
+        if (ct.includes('application/json')) {
+          return jsonResp({ ok: true, redirect: dest }, 200, {
+            'Set-Cookie': makeCookie('phonics_auth', cookieVal, 60 * 60 * 24 * 30, '/')
+          });
+        }
+        return new Response(null, {
+          status: 302,
+          headers: withSecHeaders({
+            Location: dest,
+            'Set-Cookie': makeCookie('phonics_auth', cookieVal, 60 * 60 * 24 * 30, '/')
+          })
+        });
+      }
+
+      if (ct.includes('application/json')) {
+        return jsonResp({ ok: false, error: 'Incorrect family passcode' }, 401);
+      }
+      return htmlResp(renderPasscodePage('Oops, wrong passcode! Please try again.', kid), 401);
+    }
+
+    // 1-click magic link ?code=<FAMILY_CODE>&kid=<Name>
+    const codeParam = url.searchParams.get('code');
+    if (pathname === '/' && codeParam && env.FAMILY_CODE && (await timingSafeEqualStrings(codeParam.trim(), env.FAMILY_CODE))) {
+      const cookieVal = await sha256Hex(`${env.FAMILY_CODE}:family`);
+      const kid = (url.searchParams.get('kid') || '').trim().slice(0, 20);
+      const dest = kid ? `/?kid=${encodeURIComponent(kid)}` : '/';
+      return new Response(null, {
+        status: 302,
+        headers: withSecHeaders({
+          Location: dest,
+          'Set-Cookie': makeCookie('phonics_auth', cookieVal, 60 * 60 * 24 * 30, '/')
+        })
+      });
+    }
+
+    // 3. Require family auth for API & static assets
+    if (!(await isFamilyAuthorized(request, env))) {
+      if (pathname === '/' || pathname === '/index.html') {
+        const kid = (url.searchParams.get('kid') || '').trim().slice(0, 20);
+        return htmlResp(renderPasscodePage('', kid), 200);
+      }
+      return jsonResp({ error: 'Unauthorized' }, 401);
+    }
+
+    // 4. Private telemetry sync endpoint
+    if (pathname === '/api/log') {
+      if (request.method === 'POST') {
+        return handlePostLog(request, env);
+      }
+      return jsonResp({ error: 'Method not allowed' }, 405);
+    }
+
+    // 5. Serve static game files & voice audio
+    const assetKey = resolveAssetKey(pathname);
+    if (assetKey && (request.method === 'GET' || request.method === 'HEAD')) {
+      return serveAsset(request, env, assetKey);
+    }
+
+    return new Response('Not Found', { status: 404, headers: withSecHeaders() });
+  }
+};

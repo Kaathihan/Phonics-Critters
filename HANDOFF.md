@@ -14,13 +14,14 @@ Build **Phonics Critters!**, a companion offline-first browser game for pre-read
   - `PYTHONDONTWRITEBYTECODE=1 python3 tests/e2e/run_e2e.py` → `5/5` Chrome CDP E2E checks pass with `0` console/network errors (3-round streak + Crown unlock, Mystery Egg hatch, Word Bubbles mode, Grown-Up Corner).
 - **Implemented**:
   - `js/storage.js`: `phonics_critters_v1` storage, 8 critters, 5 unlockable hats/accessories, Prize Machine.
-  - `js/curriculum.js`: Full A–Z letter sounds (Stage 0), beginning letter match (Stage 1), and 3-letter CVC word-to-picture (Stage 2) with 8-attempt mastery promotion.
-  - `js/audio.js` & `js/voice.js`: Web Audio procedural SFX + seamless `AudioContext` / `decodeAudioData` `.m4a` playback (`40` offline clips in `audio/voice/`).
+  - `js/curriculum.js`: Full A–Z letter sounds (Stage 0), tappable sound-it-out CVC blending (Stage 1: `CAT`, `HAT`, `BAT`, `DOG`, `LOG`, `SUN`, `BUG`, `PIG`), and rhyming word families (Stage 2) with 8-attempt mastery promotion.
+  - `js/audio.js` & `js/voice.js`: Web Audio procedural SFX + seamless `AudioContext` / `decodeAudioData` `.m4a` playback (`42` offline clips in `audio/voice/`).
   - `js/mic.js` & `js/telemetry.js`: Optional Web Audio volume encouragement (`http://localhost` / `https://`) and `/api/log` remote sync hook.
-  - `index.html`, `css/styles.css`, `js/app.js`: Animated Canvas critter + confetti, Story Match & Word Bubbles modes, Mystery Egg hatching, hat switcher, Grown-Up Corner (`⚙️`).
+  - `cloudflare/worker.js` & `scripts/deploy_assets.py`: Private passcode-gated Cloudflare Worker (`PHONICS_DATA`) ready for web testing.
+  - `index.html`, `css/styles.css`, `js/app.js`: Animated Canvas critter + confetti, Story Match & Word Bubbles modes, tappable sound-it-out tiles, Mystery Egg hatching, hat switcher, Grown-Up Corner (`⚙️`).
 - **Untested / Next**:
-  - Upgrade the `40` macOS `Samantha` `.m4a` clips in `audio/voice/` to Gemini 3.8 Flash TTS (`Kore`) when API quota is available.
-  - Optional private Cloudflare Worker (`cloudflare/worker.js`) + `scripts/deploy_assets.py` when ready to host online for family testing.
+  - Deploy to a private `phonics-critters` Cloudflare Worker for web testing (awaiting user confirmation).
+  - Upgrade the `42` macOS `Samantha` `.m4a` clips in `audio/voice/` to Gemini 3.8 Flash TTS (`Kore`) when API quota is available.
 
 ## 4. Next Tasks
 1. Playtest locally (`python3 -m http.server 8090` in `/Users/kaathihan/Documents/PhonicsCritters` → `http://localhost:8090`) on MacBook/iPhone.
