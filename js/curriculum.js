@@ -76,6 +76,7 @@
         }),
         displayEmoji: '✨',
         displayHint: targetWord.word,
+        voiceClip: 'cvc_' + targetWord.word,
         spokenPrompt: 'Spell it with me! ' + targetWord.sounds + '! That makes ' + targetWord.word + '! Tap the ' + targetWord.word + '!'
       };
     }
@@ -109,6 +110,7 @@
       }),
       displayEmoji: target.emoji,
       displayHint: st === 0 ? target.word + ' (' + target.sound + ')' : target.word,
+      voiceClip: 'letter_' + target.letter,
       spokenPrompt: spoken
     };
   }

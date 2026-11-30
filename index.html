@@ -4,9 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Phonics Critters!</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="css/styles.css" />
     <script defer src="js/storage.js"></script>
+    <script defer src="js/audio.js"></script>
     <script defer src="js/voice.js"></script>
+    <script defer src="js/telemetry.js"></script>
     <script defer src="js/mic.js"></script>
     <script defer src="js/curriculum.js"></script>
     <script defer src="js/app.js"></script>
@@ -14,21 +17,30 @@
   <body>
     <main class="pc-shell">
       <header class="pc-top">
-        <div class="pc-pill" id="pc-coins">🪙 0</div>
-        <button class="pc-pill pc-btn-pill" id="pc-critter" type="button" title="Tap to swap style">🐰 Sunny Bunny</button>
+        <div class="pc-pill" id="pc-coins" data-testid="pc-coins">🪙 0</div>
+        <button class="pc-pill pc-btn-pill" id="pc-critter" data-testid="pc-critter" type="button" title="Tap to swap style">🐰 Sunny Bunny</button>
         <div class="pc-top-actions">
-          <button class="pc-btn-icon" id="pc-speak-btn" type="button" aria-label="Hear sound again">🔊</button>
-          <button class="pc-btn-icon pc-btn-gear" id="pc-gear-btn" type="button" aria-label="Grown-Up Corner">⚙️</button>
+          <button class="pc-btn-icon" id="pc-speak-btn" data-testid="pc-speak-btn" type="button" aria-label="Hear sound again">🔊</button>
+          <button class="pc-btn-icon pc-btn-gear" id="pc-gear-btn" data-testid="pc-gear-btn" type="button" aria-label="Grown-Up Corner">⚙️</button>
         </div>
       </header>
 
+      <nav class="pc-modes">
+        <button class="pc-mode-btn is-active" id="pc-mode-story" data-testid="pc-mode-story" type="button">🌟 Story Match</button>
+        <button class="pc-mode-btn" id="pc-mode-bubbles" data-testid="pc-mode-bubbles" type="button">🫧 Word Bubbles</button>
+      </nav>
+
       <section class="pc-stage">
-        <div class="pc-story-emoji" id="pc-story-emoji">🐻</div>
+        <div class="pc-canvas-wrap">
+          <canvas id="pc-critter-canvas" width="440" height="150"></canvas>
+          <button class="pc-story-emoji" id="pc-story-emoji" type="button" title="Tap to hear clue">🐻</button>
+        </div>
         <p class="pc-story-prompt" id="pc-story-prompt">Tap 🔊 to hear the sound!</p>
+
         <div class="pc-choices" id="pc-choices"></div>
 
         <div class="pc-prize-row" id="pc-prize-row" hidden>
-          <button class="pc-prize-btn" id="pc-prize-btn" type="button">🥚 Hatch Mystery Egg!</button>
+          <button class="pc-prize-btn" id="pc-prize-btn" data-testid="pc-prize-btn" type="button">🥚 Hatch Mystery Egg!</button>
         </div>
 
         <div class="pc-mic-row" id="pc-mic-row" hidden>
@@ -44,14 +56,14 @@
         <h2>Grown-Up Corner</h2>
         <div id="pc-gate-box">
           <p id="pc-gate-q">What is 3 × 4?</p>
-          <input id="pc-gate-input" type="number" inputmode="numeric" />
-          <button id="pc-gate-ok" type="button">Open</button>
+          <input id="pc-gate-input" data-testid="pc-gate-input" type="number" inputmode="numeric" />
+          <button id="pc-gate-ok" data-testid="pc-gate-ok" type="button">Open</button>
         </div>
         <div id="pc-stats-box" hidden>
-          <p id="pc-stats-summary"></p>
+          <p id="pc-stats-summary" data-testid="pc-stats-summary"></p>
           <label>
             Stage:
-            <select id="pc-stage-select">
+            <select id="pc-stage-select" data-testid="pc-stage-select">
               <option value="0">Stage 0: Letter Sounds</option>
               <option value="1">Stage 1: Beginning Letters</option>
               <option value="2">Stage 2: 3-Letter Words</option>
@@ -59,7 +71,7 @@
           </label>
           <p id="pc-needs-practice"></p>
         </div>
-        <button class="pc-close-btn" id="pc-modal-close" type="button">Close</button>
+        <button class="pc-close-btn" id="pc-modal-close" data-testid="pc-modal-close" type="button">Close</button>
       </div>
     </div>
   </body>

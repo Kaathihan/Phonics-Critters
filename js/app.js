@@ -3,12 +3,94 @@
 
   var PhonicsGames = (root.PhonicsGames = root.PhonicsGames || {});
   var Storage = PhonicsGames.Storage;
+  var AudioSfx = PhonicsGames.Audio;
   var Voice = PhonicsGames.Voice;
+  var Telemetry = PhonicsGames.Telemetry;
   var Curriculum = PhonicsGames.Curriculum;
 
   var profile = Storage.loadProfile();
   var currentRound = null;
+  var playMode = 'story';
   var stopMic = null;
+  var audioUnlocked = false;
+  var particles = [];
+  var critterHop = 0;
+
+  function spawnConfetti() {
+    var colors = ['#ff6b6b', '#ffd43b', '#51cf66', '#339af0', '#cc5de8'];
+    for (var i = 0; i < 24; i++) {
+      particles.push({
+        x: 110 + Math.random() * 80,
+        y: 80,
+        vx: (Math.random() - 0.5) * 6,
+        vy: -3 - Math.random() * 4,
+        color: colors[i % colors.length],
+        life: 40 + Math.random() * 20
+      });
+    }
+    critterHop = 1;
+  }
+
+  function startCanvasLoop() {
+    var canvas = document.getElementById('pc-critter-canvas');
+    if (!canvas || typeof canvas.getContext !== 'function') return;
+    var ctx = canvas.getContext('2d');
+    var startMs = Date.now();
+
+    function tick() {
+      var t = (Date.now() - startMs) / 1000;
+      var w = canvas.width;
+      var h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      var sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, '#c5f6fa');
+      sky.addColorStop(1, '#d8f5a2');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+
+      // Grassy hill
+      ctx.fillStyle = '#8ce99a';
+      ctx.fillRect(0, h - 34, w, 34);
+
+      var critter = Storage.getCritterById(profile.selectedCritter);
+      var acc = Storage.getAccessoryById(profile.selectedAccessory);
+      var bounce = Math.abs(Math.sin(t * 3.2)) * 12 + critterHop * 22;
+      if (critterHop > 0) critterHop = Math.max(0, critterHop - 0.04);
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = '60px sans-serif';
+      ctx.fillText(critter.emoji, 140, h - 30 - bounce);
+      if (acc.emoji) {
+        ctx.font = '32px sans-serif';
+        ctx.fillText(acc.emoji, 140, h - 78 - bounce);
+      }
+      ctx.restore();
+
+      for (var i = particles.length - 1; i >= 0; i--) {
+        var pt = particles[i];
+        pt.x += pt.vx;
+        pt.y += pt.vy;
+        pt.vy += 0.18;
+        pt.life -= 1;
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(pt.x, pt.y, 7, 7);
+        if (pt.life <= 0) particles.splice(i, 1);
+      }
+
+      if (typeof root.requestAnimationFrame === 'function') {
+        root.requestAnimationFrame(tick);
+      }
+    }
+    tick();
+  }
+
+  function speakRound(round) {
+    if (!round) return;
+    var clips = round.voiceClip ? [round.voiceClip] : [];
+    Voice.speakClipsOrText(clips, round.spokenPrompt);
+  }
 
   function updateHeader() {
     var critter = Storage.getCritterById(profile.selectedCritter);
@@ -42,51 +124,97 @@
     feedbackEl.textContent = '';
     choicesEl.innerHTML = '';
 
-    currentRound.choices.forEach(function (card) {
+    currentRound.choices.forEach(function (card, idx) {
       var btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'pc-choice-btn';
+      btn.className = 'pc-choice-btn' + (playMode === 'bubbles' ? ' is-bubble' : '');
+      btn.setAttribute('data-testid', 'pc-choice-' + idx);
+      btn.setAttribute('data-choice-key', card.key);
       btn.textContent = card.label;
       btn.addEventListener('click', function () {
+        audioUnlocked = true;
         Voice.unlock();
         if (card.key === currentRound.target.key) {
           profile.coins += 5;
           var res = Curriculum.recordAnswer(profile, currentRound, true);
+          Telemetry.recordAttempt(profile, currentRound, true);
+          AudioSfx.play('correct');
+          spawnConfetti();
+
+          var yayClips = ['yay_1', 'yay_2', 'yay_3'];
+          var clip = yayClips[profile.totalCorrect % yayClips.length];
           var msg = 'Woohoo! ' + card.word + '!';
           if (profile.streak > 0 && profile.streak % 3 === 0) {
             var accRes = Storage.unlockNextAccessory(profile);
             if (accRes.unlocked) {
+              clip = 'new_style';
               msg = accRes.accessory.emoji + ' New style: ' + accRes.accessory.name + '!';
             }
           }
-          if (res.promoted) msg = '🌟 Power up! Ready for new word adventures!';
+          if (res.promoted) {
+            clip = 'power_up';
+            msg = '🌟 Power up! Ready for new words!';
+          }
           Storage.saveProfile(profile);
+          Telemetry.flushRemote(profile);
           updateHeader();
           feedbackEl.textContent = msg;
-          Voice.speakText(msg);
-          setTimeout(renderRound, 1200);
+          Voice.speakClipsOrText([clip], msg);
+          setTimeout(renderRound, 1250);
         } else {
           btn.classList.add('is-wrong');
           btn.disabled = true;
           Curriculum.recordAnswer(profile, currentRound, false);
+          Telemetry.recordAttempt(profile, currentRound, false);
+          AudioSfx.play('oops');
           Storage.saveProfile(profile);
           feedbackEl.textContent = 'Try another one!';
-          Voice.speakText('Oops! Try another one!');
+          Voice.speakClipsOrText(['oops'], 'Oops! Try another one!');
         }
       });
       choicesEl.appendChild(btn);
     });
+
+    if (audioUnlocked) {
+      speakRound(currentRound);
+    }
   }
 
   document.addEventListener('DOMContentLoaded', function () {
+    if (root.location && (root.location.protocol === 'http:' || root.location.protocol === 'https:')) {
+      Telemetry.configureRemoteSync({ endpointUrl: '/api/log' });
+    }
     updateHeader();
+    startCanvasLoop();
 
-    document.getElementById('pc-speak-btn').addEventListener('click', function () {
+    function unlockAndSpeak() {
+      audioUnlocked = true;
       Voice.unlock();
-      if (currentRound) Voice.speakText(currentRound.spokenPrompt);
+      AudioSfx.play('click');
+      speakRound(currentRound);
+    }
+
+    document.getElementById('pc-speak-btn').addEventListener('click', unlockAndSpeak);
+    document.getElementById('pc-story-emoji').addEventListener('click', unlockAndSpeak);
+
+    document.getElementById('pc-mode-story').addEventListener('click', function () {
+      playMode = 'story';
+      document.getElementById('pc-mode-story').classList.add('is-active');
+      document.getElementById('pc-mode-bubbles').classList.remove('is-active');
+      AudioSfx.play('click');
+      renderRound();
+    });
+
+    document.getElementById('pc-mode-bubbles').addEventListener('click', function () {
+      playMode = 'bubbles';
+      document.getElementById('pc-mode-bubbles').classList.add('is-active');
+      document.getElementById('pc-mode-story').classList.remove('is-active');
+      AudioSfx.play('click');
+      renderRound();
     });
 
     document.getElementById('pc-critter').addEventListener('click', function () {
+      AudioSfx.play('click');
       var accs = profile.unlockedAccessories;
       if (accs.length > 1) {
         var idx = accs.indexOf(profile.selectedAccessory);
@@ -100,13 +228,16 @@
     });
 
     document.getElementById('pc-prize-btn').addEventListener('click', function () {
+      audioUnlocked = true;
       Voice.unlock();
       var res = Storage.hatchPrizeCritter(profile);
       if (res.hatched) {
+        AudioSfx.play('hatch');
+        spawnConfetti();
         Storage.saveProfile(profile);
         updateHeader();
         document.getElementById('pc-feedback').textContent = 'Yay! Hatched ' + res.critter.name + ' ' + res.critter.emoji;
-        Voice.speakText('Yay! You hatched ' + res.critter.name + '!');
+        Voice.speakClipsOrText(['hatched'], 'Yay! You hatched ' + res.critter.name + '!');
       }
     });
 
@@ -119,6 +250,8 @@
         function () {
           if (stopMic) stopMic();
           profile.coins += 2;
+          AudioSfx.play('correct');
+          spawnConfetti();
           Storage.saveProfile(profile);
           updateHeader();
           feedbackEl.textContent = 'Awesome voice! +2 🪙';
@@ -144,6 +277,12 @@
         document.getElementById('pc-stats-summary').textContent =
           profile.playerName + ' | Attempts: ' + profile.totalAttempts + ' | Accuracy: ' + pct + '%';
         document.getElementById('pc-stage-select').value = String(profile.stage);
+        var weak = Object.keys(profile.letterStats || {}).filter(function (k) {
+          var st = profile.letterStats[k];
+          return st && st.attempts > 0 && st.correct / st.attempts < 0.7;
+        });
+        document.getElementById('pc-needs-practice').textContent =
+          weak.length > 0 ? 'Needs practice: ' + weak.join(', ') : 'Doing great across practiced letters!';
       }
     });
     document.getElementById('pc-stage-select').addEventListener('change', function (e) {
