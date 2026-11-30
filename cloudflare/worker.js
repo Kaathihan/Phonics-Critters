@@ -155,7 +155,7 @@ function resolveAssetKey(pathname) {
   if (pathname === '/css/styles.css') return 'asset:css/styles.css';
   if (/^\/js\/core\/[a-z0-9_]+\.js$/i.test(pathname)) return `asset:${pathname.slice(1)}`;
   if (/^\/js\/games\/[a-z0-9_]+\.js$/i.test(pathname)) return `asset:${pathname.slice(1)}`;
-  if (pathname === '/js/app.js') return 'asset:js/app.js';
+  if (/^\/js\/[a-z0-9_]+\.js$/i.test(pathname)) return `asset:${pathname.slice(1)}`;
   if (/^\/audio\/voice\/[a-z0-9_]+\.m4a$/i.test(pathname)) return `asset:${pathname.slice(1)}`;
   return null;
 }

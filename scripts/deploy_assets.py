@@ -43,6 +43,7 @@ def main() -> int:
                 "Authorization": f"Bearer {token}",
                 "X-Asset-Key": key,
                 "Content-Type": ctype,
+                "User-Agent": "PhonicsCrittersDeploy/1.0",
             },
         )
         try:
