@@ -178,7 +178,7 @@ class ChromeCDPSession:
             deadline = time.monotonic() + 10.0
             page_target: dict[str, Any] | None = None
             while time.monotonic() < deadline:
-                res = self.send_cdp("Target.getTargets", use_session=False, timeout=5.0)
+                res = self.send_cdp("Target.getTargets", use_session=False, timeout=float(os.environ.get("CDP_STARTUP_TIMEOUT", "5")))
                 targets = res.get("targetInfos", [])
                 for t in targets:
                     if t.get("type") == "page":

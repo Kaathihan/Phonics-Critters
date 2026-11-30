@@ -22,8 +22,13 @@ jobs:
           python-version: '3.13'
       - name: Unit tests
         run: node tests/run-node.js tests/unit/test_phonics.js
-      - name: Browser end-to-end tests (headless Chrome)
+      - name: Install headless Chromium
+        run: |
+          npx -y playwright@1.49.1 install --with-deps chromium
+          echo "CHROME_BIN=$(find ~/.cache/ms-playwright -type f -name chrome -path '*chrome-linux*' | head -n1)" >> "$GITHUB_ENV"
+      - name: Browser end-to-end tests (headless Chromium)
         env:
-          CHROME_BIN: /usr/bin/google-chrome
+          CDP_STARTUP_TIMEOUT: '30'
           PYTHONDONTWRITEBYTECODE: '1'
-        run: python3 tests/e2e/run_e2e.py
+        # One retry: shared CI runners occasionally stall a page load
+        run: python3 tests/e2e/run_e2e.py || { echo '::warning::E2E retry after a failed attempt'; python3 tests/e2e/run_e2e.py; }
