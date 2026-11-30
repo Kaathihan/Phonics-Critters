@@ -7,6 +7,7 @@
   var voiceCtx = null;
   var bufferCache = Object.create(null);
   var bufferPromises = Object.create(null);
+  var failedClips = {};
   var activeSources = [];
   var audioBasePath = 'audio/voice/';
 
@@ -64,6 +65,7 @@
   function loadClipBuffer(clipId) {
     if (bufferCache[clipId]) return Promise.resolve(bufferCache[clipId]);
     if (bufferPromises[clipId]) return bufferPromises[clipId];
+    if (failedClips[clipId]) return Promise.reject(new Error('clip-unplayable'));
     var ctx = ensureContext();
     if (!ctx) return Promise.reject(new Error('no-web-audio'));
     var p = root
@@ -74,7 +76,10 @@
       })
       .then(function (arr) {
         return new Promise(function (resolve, reject) {
-          ctx.decodeAudioData(arr, resolve, reject);
+          // Modern browsers also return a promise here. It rejects alongside the
+          // callback (e.g. no AAC codec on Linux Chromium), so mark it handled.
+          var pending = ctx.decodeAudioData(arr, resolve, reject);
+          if (pending && typeof pending.catch === 'function') pending.catch(function () {});
         });
       })
       .then(function (buf) {
@@ -83,6 +88,8 @@
       })
       .catch(function (err) {
         delete bufferPromises[clipId];
+        // Don't refetch a clip this browser can't play; callers fall back to speech
+        failedClips[clipId] = true;
         throw err;
       });
     bufferPromises[clipId] = p;
