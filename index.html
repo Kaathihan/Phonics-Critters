@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Phonics Critters!</title>
     <link rel="stylesheet" href="css/styles.css" />
+    <script defer src="js/storage.js"></script>
+    <script defer src="js/voice.js"></script>
     <script defer src="js/mic.js"></script>
     <script defer src="js/curriculum.js"></script>
     <script defer src="js/app.js"></script>
@@ -13,14 +15,22 @@
     <main class="pc-shell">
       <header class="pc-top">
         <div class="pc-pill" id="pc-coins">🪙 0</div>
-        <div class="pc-pill" id="pc-critter">🐰 Sunny Bunny</div>
-        <button class="pc-btn-icon" id="pc-speak-btn" type="button" aria-label="Hear sound again">🔊</button>
+        <button class="pc-pill pc-btn-pill" id="pc-critter" type="button" title="Tap to swap style">🐰 Sunny Bunny</button>
+        <div class="pc-top-actions">
+          <button class="pc-btn-icon" id="pc-speak-btn" type="button" aria-label="Hear sound again">🔊</button>
+          <button class="pc-btn-icon pc-btn-gear" id="pc-gear-btn" type="button" aria-label="Grown-Up Corner">⚙️</button>
+        </div>
       </header>
 
       <section class="pc-stage">
         <div class="pc-story-emoji" id="pc-story-emoji">🐻</div>
         <p class="pc-story-prompt" id="pc-story-prompt">Tap 🔊 to hear the sound!</p>
         <div class="pc-choices" id="pc-choices"></div>
+
+        <div class="pc-prize-row" id="pc-prize-row" hidden>
+          <button class="pc-prize-btn" id="pc-prize-btn" type="button">🥚 Hatch Mystery Egg!</button>
+        </div>
+
         <div class="pc-mic-row" id="pc-mic-row" hidden>
           <button class="pc-mic-btn" id="pc-mic-btn" type="button">🎤 Say it loud to wake the critter!</button>
           <div class="pc-mic-meter"><div class="pc-mic-fill" id="pc-mic-fill"></div></div>
@@ -28,5 +38,29 @@
         <div class="pc-feedback" id="pc-feedback"></div>
       </section>
     </main>
+
+    <div class="pc-modal" id="pc-grownup-modal" hidden>
+      <div class="pc-modal-card">
+        <h2>Grown-Up Corner</h2>
+        <div id="pc-gate-box">
+          <p id="pc-gate-q">What is 3 × 4?</p>
+          <input id="pc-gate-input" type="number" inputmode="numeric" />
+          <button id="pc-gate-ok" type="button">Open</button>
+        </div>
+        <div id="pc-stats-box" hidden>
+          <p id="pc-stats-summary"></p>
+          <label>
+            Stage:
+            <select id="pc-stage-select">
+              <option value="0">Stage 0: Letter Sounds</option>
+              <option value="1">Stage 1: Beginning Letters</option>
+              <option value="2">Stage 2: 3-Letter Words</option>
+            </select>
+          </label>
+          <p id="pc-needs-practice"></p>
+        </div>
+        <button class="pc-close-btn" id="pc-modal-close" type="button">Close</button>
+      </div>
+    </div>
   </body>
 </html>

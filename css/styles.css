@@ -23,22 +23,26 @@ body {
   gap: 8px;
   margin-bottom: 18px;
 }
+.pc-top-actions { display: flex; gap: 8px; }
 .pc-pill {
   background: #fff3bf;
   border-radius: 999px;
   padding: 8px 14px;
   font-weight: 800;
-  font-size: 16px;
+  font-size: 15px;
+  border: none;
 }
+.pc-btn-pill { cursor: pointer; }
 .pc-btn-icon {
   border: none;
   background: #ffd43b;
   border-radius: 999px;
-  width: 46px;
-  height: 46px;
-  font-size: 22px;
+  width: 44px;
+  height: 44px;
+  font-size: 20px;
   cursor: pointer;
 }
+.pc-btn-gear { background: #e9ecef; }
 .pc-stage { text-align: center; }
 .pc-story-emoji { font-size: 64px; margin: 8px 0; }
 .pc-story-prompt { font-size: 20px; font-weight: 800; margin: 0 0 18px; }
@@ -60,6 +64,17 @@ body {
 }
 .pc-choice-btn:active { transform: scale(0.96); }
 .pc-choice-btn.is-wrong { opacity: 0.45; }
+.pc-prize-row { margin: 10px 0; }
+.pc-prize-btn {
+  border: none;
+  background: linear-gradient(135deg, #ff922b, #ffd43b);
+  color: #2b2d42;
+  font-weight: 900;
+  font-size: 17px;
+  padding: 12px 20px;
+  border-radius: 999px;
+  cursor: pointer;
+}
 .pc-mic-row { margin-top: 12px; }
 .pc-mic-btn {
   border: none;
@@ -89,4 +104,29 @@ body {
   font-weight: 800;
   color: #2f9e44;
   margin-top: 10px;
+}
+.pc-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(24, 32, 48, 0.55);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.pc-modal[hidden] { display: none; }
+.pc-modal-card {
+  width: min(92vw, 400px);
+  background: #ffffff;
+  border-radius: 24px;
+  padding: 20px;
+  text-align: center;
+}
+.pc-close-btn {
+  margin-top: 14px;
+  border: none;
+  background: #dee2e6;
+  padding: 10px 18px;
+  border-radius: 999px;
+  font-weight: 800;
+  cursor: pointer;
 }
