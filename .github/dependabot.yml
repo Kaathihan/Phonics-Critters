@@ -2,6 +2,9 @@
 # Settings -> Advanced Security and open PRs as soon as an advisory lands,
 # including major versions. Routine major upgrades are skipped here on purpose:
 # they are planned work (breaking changes), not something to merge on autopilot.
+# cooldown: wait 7 days after a release before proposing it. Most malicious
+# package releases (hijacked maintainer accounts, worm-published versions) are
+# caught and pulled within days. Security updates ignore the cooldown.
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -18,6 +21,8 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+    cooldown:
+      default-days: 7
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
@@ -32,3 +37,5 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+    cooldown:
+      default-days: 7
