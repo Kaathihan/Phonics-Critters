@@ -35,3 +35,15 @@ Build **Phonics Critters!**, a companion offline-first browser game for pre-read
 - E2E harness resolves the project root from its own path and accepts `CHROME_BIN` (verified with headless Chromium on Linux).
 - `.github/workflows/ci.yml` runs unit + E2E on every push (no public Pages demo for Phonics by choice).
 - On `*.github.io` the app skips `/api/log` remote sync (no backend there); self-hosted Worker deployments are unchanged.
+
+---
+
+## Update 2026-12-01: security hardening (Worker v2)
+- **Auth:** session cookies are now `__Host-phonics_auth` / `__Host-phonics_admin` holding `v1.<expiry>.<HMAC>` tokens (signed with `FAMILY_CODE` / `ADMIN_TOKEN`; rotating a secret logs everyone out). Family sessions last 30 days, admin 12 hours. **Old cookies stop working after redeploy: family members enter the passcode once.**
+- **Admin login moved** from `/admin?token=` (removed: leaked into history/logs) to a POST form at `/admin/login`. `Authorization: Bearer` still works for `scripts/deploy_assets.py`.
+- **Rate limits (KV counters):** 10 wrong passcodes/tokens per IP per 15 min → 429; `/api/log` capped at 60 writes per IP per hour.
+- **Headers on every response:** CSP (`script-src 'self'`, `frame-ancestors 'none'`, …), HSTS, X-Frame-Options, Permissions-Policy, COOP/CORP.
+- **Fixed stored XSS** in the `/admin` dashboard (unescaped numeric telemetry fields) and asset uploads now ignore the client `Content-Type`.
+- New optional var `DISABLE_MAGIC_LINK="true"` turns off `/?code=`.
+- Tests: `cd tests/worker && npm ci && npm test` (12 security tests on workerd via Miniflare; run in CI).
+- **Not yet deployed**: redeploy `cloudflare/worker.js` to the live Worker to pick this up.

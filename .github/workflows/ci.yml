@@ -6,20 +6,32 @@ on:
   pull_request:
   workflow_dispatch:
 
-permissions:
-  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}   # deny by default; each job requests only what it needs
 
 jobs:
   test:
+    name: test
+    permissions:
+      contents: read   # check out the code
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
+      - name: Worker security tests (workerd via Miniflare)
+        working-directory: tests/worker
+        run: npm ci --no-audit --no-fund && npm test
       - name: Unit tests
         run: node tests/run-node.js tests/unit/test_phonics.js
       - name: Install headless Chromium
@@ -30,5 +42,4 @@ jobs:
         env:
           CDP_STARTUP_TIMEOUT: '30'
           PYTHONDONTWRITEBYTECODE: '1'
-        # One retry: shared CI runners occasionally stall a page load
-        run: python3 tests/e2e/run_e2e.py || { echo '::warning::E2E retry after a failed attempt'; python3 tests/e2e/run_e2e.py; }
+        run: python3 tests/e2e/run_e2e.py

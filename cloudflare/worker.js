@@ -7,11 +7,44 @@
  *   - env.ADMIN_TOKEN  (Secret string for private /admin & /api/admin/logs access)
  */
 
+// Content Security Policy: only this origin's scripts may run. Inline styles are
+// allowed because index.html uses one style attribute; inline *scripts* are not.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "connect-src 'self'",
+  "font-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'"
+].join('; ');
+
 const SEC_HEADERS = {
-  'X-Robots-Tag': 'noindex, nofollow, noarchive',
+  'Content-Security-Policy': CSP,
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'no-referrer'
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), geolocation=(), microphone=(self), payment=(), usb=()',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'X-Robots-Tag': 'noindex, nofollow, noarchive'
 };
+
+// Session lifetimes and abuse limits
+const FAMILY_SESSION_SECONDS = 60 * 60 * 24 * 30; // 30 days on a family device
+const ADMIN_SESSION_SECONDS = 60 * 60 * 12;       // 12 hours for the parent dashboard
+const AUTH_FAIL_LIMIT = 10;                       // wrong passcodes/tokens per IP...
+const AUTH_FAIL_WINDOW = 60 * 15;                 // ...per 15 minutes
+const LOG_WRITE_LIMIT = 60;                       // telemetry writes per IP per hour
+const LOG_WRITE_WINDOW = 60 * 60;
+
+const FAMILY_COOKIE = '__Host-phonics_auth';
+const ADMIN_COOKIE = '__Host-phonics_admin';
 
 const MAX_LOG_BYTES = 262144; // 256 KiB
 const LOG_TTL_SECONDS = 60 * 60 * 24 * 90; // 90 days
@@ -31,6 +64,72 @@ async function timingSafeEqualStrings(a, b) {
     crypto.subtle.digest('SHA-256', enc.encode(b))
   ]);
   return crypto.subtle.timingSafeEqual(ha, hb);
+}
+
+function base64Url(buf) {
+  let bin = '';
+  for (const b of new Uint8Array(buf)) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function hmac(secret, message) {
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+  );
+  return base64Url(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message)));
+}
+
+// Session token = "v1.<expiry unix seconds>.<HMAC(secret, purpose|expiry)>".
+// The expiry is signed, so it can't be extended, and rotating the secret
+// invalidates every outstanding session at once.
+async function issueToken(secret, purpose, ttlSeconds) {
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  return `v1.${exp}.${await hmac(secret, `v1|${purpose}|${exp}`)}`;
+}
+
+async function verifyToken(token, secret, purpose) {
+  if (typeof token !== 'string' || !secret) return false;
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== 'v1' || !/^\d{1,12}$/.test(parts[1])) return false;
+  if (Number(parts[1]) < Math.floor(Date.now() / 1000)) return false;
+  const expected = await hmac(secret, `v1|${purpose}|${parts[1]}`);
+  return timingSafeEqualStrings(parts[2], expected);
+}
+
+function clientIp(request) {
+  return request.headers.get('CF-Connecting-IP') || 'unknown';
+}
+
+// Fixed-window counter in KV. KV is eventually consistent, so this is a speed
+// bump rather than an exact limit; Cloudflare's Rate Limiting binding or WAF
+// rules are the stronger option for a busier deployment.
+async function readCounter(env, scope, ip) {
+  const raw = await env.PHONICS_DATA.get(`rl:${scope}:${ip}`, { type: 'json' });
+  const now = Math.floor(Date.now() / 1000);
+  if (!raw || typeof raw.resetAt !== 'number' || raw.resetAt <= now) return { count: 0, resetAt: 0 };
+  return raw;
+}
+
+async function bumpCounter(env, scope, ip, windowSeconds) {
+  const now = Math.floor(Date.now() / 1000);
+  const cur = await readCounter(env, scope, ip);
+  const next = { count: cur.count + 1, resetAt: cur.resetAt || now + windowSeconds };
+  await env.PHONICS_DATA.put(`rl:${scope}:${ip}`, JSON.stringify(next), {
+    expirationTtl: Math.max(60, next.resetAt - now)
+  });
+  return next;
+}
+
+async function lockedOut(env, scope, ip, limit) {
+  const cur = await readCounter(env, scope, ip);
+  return cur.count >= limit ? Math.max(1, cur.resetAt - Math.floor(Date.now() / 1000)) : 0;
+}
+
+function tooManyResp(retryAfterSeconds) {
+  return jsonResp({ error: 'Too many attempts. Try again later.' }, 429, {
+    'Retry-After': String(retryAfterSeconds),
+    'Cache-Control': 'no-store'
+  });
 }
 
 function parseCookies(header) {
@@ -73,39 +172,33 @@ function htmlResp(html, status = 200, extraHeaders = {}) {
   return new Response(html, { status, headers });
 }
 
-function makeCookie(name, value, maxAgeSec, path = '/') {
-  return `${name}=${encodeURIComponent(value)}; HttpOnly; Secure; SameSite=Lax; Path=${path}; Max-Age=${maxAgeSec}`;
+// __Host- prefix: browsers only accept the cookie if it is Secure, has Path=/
+// and no Domain, so a sibling subdomain can't plant or overwrite it.
+function makeCookie(name, value, maxAgeSec) {
+  return `${name}=${encodeURIComponent(value)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}`;
 }
 
-async function isFamilyAuthorized(request, env) {
-  if (!env.FAMILY_CODE) return false;
-  const expectedToken = await sha256Hex(`${env.FAMILY_CODE}:family`);
+function clearCookie(name) {
+  return `${name}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
+}
+
+// Returns 'ok', 'none' (no credentials presented) or 'bad' (wrong credentials).
+async function familyAuth(request, env) {
+  if (!env.FAMILY_CODE) return 'none';
   const cookies = parseCookies(request.headers.get('Cookie'));
-  if (cookies.phonics_auth && (await timingSafeEqualStrings(cookies.phonics_auth, expectedToken))) {
-    return true;
-  }
+  if (cookies[FAMILY_COOKIE] && (await verifyToken(cookies[FAMILY_COOKIE], env.FAMILY_CODE, 'family'))) return 'ok';
   const headerCode = request.headers.get('X-Family-Code');
-  if (headerCode && (await timingSafeEqualStrings(headerCode.trim(), env.FAMILY_CODE))) {
-    return true;
-  }
-  return false;
+  if (headerCode) return (await timingSafeEqualStrings(headerCode.trim(), env.FAMILY_CODE)) ? 'ok' : 'bad';
+  return cookies[FAMILY_COOKIE] ? 'bad' : 'none';
 }
 
-async function isAdminAuthorized(request, env) {
-  if (!env.ADMIN_TOKEN) return false;
-  const expectedToken = await sha256Hex(`${env.ADMIN_TOKEN}:admin`);
+async function adminAuth(request, env) {
+  if (!env.ADMIN_TOKEN) return 'none';
   const cookies = parseCookies(request.headers.get('Cookie'));
-  if (cookies.hoppy_admin && (await timingSafeEqualStrings(cookies.hoppy_admin, expectedToken))) {
-    return true;
-  }
+  if (cookies[ADMIN_COOKIE] && (await verifyToken(cookies[ADMIN_COOKIE], env.ADMIN_TOKEN, 'admin'))) return 'ok';
   const auth = request.headers.get('Authorization') || '';
-  if (auth.startsWith('Bearer ')) {
-    const bearer = auth.slice(7).trim();
-    if (await timingSafeEqualStrings(bearer, env.ADMIN_TOKEN)) {
-      return true;
-    }
-  }
-  return false;
+  if (auth.startsWith('Bearer ')) return (await timingSafeEqualStrings(auth.slice(7).trim(), env.ADMIN_TOKEN)) ? 'ok' : 'bad';
+  return cookies[ADMIN_COOKIE] ? 'bad' : 'none';
 }
 
 function renderPasscodePage(errorMessage = '', kidParam = '') {
@@ -299,15 +392,15 @@ function renderAdminDashboardHtml(data) {
 
         const skillRows = skills.length === 0
           ? '<tr><td colspan="4">No answered prompts recorded yet.</td></tr>'
-          : skills.map((s) => `<tr><td>${escapeHtml(s.label)}</td><td>${s.correct}/${s.attempts} (${s.accuracyPct}%)</td><td>${(s.avgResponseMs / 1000).toFixed(1)}s</td><td>${s.tapCountRatePct}%</td></tr>`).join('');
+          : skills.map((s) => `<tr><td>${escapeHtml(s.label)}</td><td>${escapeHtml(s.correct)}/${escapeHtml(s.attempts)} (${escapeHtml(s.accuracyPct)}%)</td><td>${escapeHtml(((Number(s.avgResponseMs) || 0) / 1000).toFixed(1))}s</td><td>${escapeHtml(s.tapCountRatePct)}%</td></tr>`).join('');
 
         const needsRows = needs.length === 0
           ? '<li>No missed facts yet!</li>'
-          : needs.map((n) => `<li><strong>${escapeHtml(n.prompt)}</strong> (missed ${n.misses}×)</li>`).join('');
+          : needs.map((n) => `<li><strong>${escapeHtml(n.prompt)}</strong> (missed ${escapeHtml(n.misses)}×)</li>`).join('');
 
         const evRows = events.length === 0
           ? '<li>No prompt events yet.</li>'
-          : events.map((ev) => `<li>${ev.correct ? '✅' : '🔁'} <strong>[${escapeHtml(ev.game)}]</strong> ${escapeHtml(ev.prompt)} → ${escapeHtml(ev.chosen)} ${ev.usedTapToCount ? `(👆 ${ev.tapsCounted} taps)` : ''}</li>`).join('');
+          : events.map((ev) => `<li>${ev.correct ? '✅' : '🔁'} <strong>[${escapeHtml(ev.game)}]</strong> ${escapeHtml(ev.prompt)} → ${escapeHtml(ev.chosen)} ${ev.usedTapToCount ? `(👆 ${escapeHtml(ev.tapsCounted)} taps)` : ''}</li>`).join('');
 
         return `
         <section class="profile-card">
@@ -321,7 +414,7 @@ function renderAdminDashboardHtml(data) {
               <span class="pill">👑 ${escapeHtml(p.bestDistance || 0)} hops</span>
               <span class="pill">🪙 ${escapeHtml(p.coins || 0)}</span>
               <span class="pill">🐾 ${escapeHtml((p.unlockedCritters || []).length)}/12</span>
-              <span class="pill">${sum.overallAccuracyPct !== null && sum.overallAccuracyPct !== undefined ? `${sum.overallAccuracyPct}% accuracy` : 'No accuracy yet'}</span>
+              <span class="pill">${sum.overallAccuracyPct !== null && sum.overallAccuracyPct !== undefined ? `${escapeHtml(sum.overallAccuracyPct)}% accuracy` : 'No accuracy yet'}</span>
             </div>
           </div>
           <h3>Skill Breakdown</h3>
@@ -380,10 +473,58 @@ function renderAdminDashboardHtml(data) {
 </html>`;
 }
 
+function renderAdminLoginPage(errorMessage = '') {
+  const errHtml = errorMessage ? `<p class="err" role="alert">${escapeHtml(errorMessage)}</p>` : '';
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>Phonics Critters Parent Dashboard Sign-in</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #F4F8FB; color: #2B2D42; }
+    .card { width: min(380px, 90vw); padding: 26px; border-radius: 18px; border: 2px solid #D0D7DE; background: #fff; }
+    h1 { margin: 0 0 14px; font-size: 20px; }
+    form { display: flex; flex-direction: column; gap: 12px; }
+    input { padding: 11px 12px; border-radius: 10px; border: 2px solid #3D314A; font-size: 16px; }
+    button { padding: 11px; border-radius: 10px; border: 2px solid #3D314A; background: #2B2D42; color: #fff; font-weight: 700; cursor: pointer; }
+    .err { color: #C92A2A; font-weight: 700; margin: 12px 0 0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🔒 Parent dashboard</h1>
+    <form method="POST" action="/admin/login">
+      <input type="password" name="token" placeholder="Admin token" autocomplete="current-password" required autofocus>
+      <button type="submit">Sign in</button>
+    </form>
+    ${errHtml}
+  </div>
+</body>
+</html>`;
+}
+
+async function readForm(request) {
+  const ct = request.headers.get('Content-Type') || '';
+  try {
+    if (ct.includes('application/json')) {
+      const body = await request.json();
+      return body && typeof body === 'object' ? body : {};
+    }
+    return Object.fromEntries(await request.formData());
+  } catch (_) {
+    return {};
+  }
+}
+
+const NO_STORE = { 'Cache-Control': 'no-store' };
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const pathname = url.pathname;
+    const ip = clientIp(request);
 
     if (pathname === '/robots.txt') {
       return new Response('User-agent: *\nDisallow: /\n', {
@@ -392,131 +533,131 @@ export default {
       });
     }
 
-    // 1. Admin routes (strictly separate token)
-    if (pathname === '/admin' || pathname === '/api/admin/logs' || pathname === '/api/admin/asset') {
-      const tokenParam = url.searchParams.get('token');
-      if (pathname === '/admin' && tokenParam && env.ADMIN_TOKEN && (await timingSafeEqualStrings(tokenParam, env.ADMIN_TOKEN))) {
-        const cookieVal = await sha256Hex(`${env.ADMIN_TOKEN}:admin`);
-        const headers = withSecHeaders({
-          Location: '/admin',
-          'Set-Cookie': makeCookie('hoppy_admin', cookieVal, 60 * 60 * 24 * 30, '/')
+    // 1. Parent/admin area. Credentials only travel in a POST body, an
+    //    Authorization header or a signed HttpOnly cookie, never in the URL.
+    if (pathname === '/admin/login') {
+      if (request.method !== 'POST') return htmlResp(renderAdminLoginPage(), 200, NO_STORE);
+      const wait = await lockedOut(env, 'admin', ip, AUTH_FAIL_LIMIT);
+      if (wait) return tooManyResp(wait);
+      const form = await readForm(request);
+      const submitted = typeof form.token === 'string' ? form.token.trim() : '';
+      if (env.ADMIN_TOKEN && submitted && (await timingSafeEqualStrings(submitted, env.ADMIN_TOKEN))) {
+        const token = await issueToken(env.ADMIN_TOKEN, 'admin', ADMIN_SESSION_SECONDS);
+        return new Response(null, {
+          status: 302,
+          headers: withSecHeaders({ Location: '/admin', 'Set-Cookie': makeCookie(ADMIN_COOKIE, token, ADMIN_SESSION_SECONDS), ...NO_STORE })
         });
-        return new Response(null, { status: 302, headers });
       }
+      await bumpCounter(env, 'admin', ip, AUTH_FAIL_WINDOW);
+      return htmlResp(renderAdminLoginPage('That token is not right.'), 401, NO_STORE);
+    }
 
-      if (!(await isAdminAuthorized(request, env))) {
-        return jsonResp({ error: 'Unauthorized' }, 401);
+    if (pathname === '/admin/logout' && request.method === 'POST') {
+      return new Response(null, { status: 302, headers: withSecHeaders({ Location: '/admin/login', 'Set-Cookie': clearCookie(ADMIN_COOKIE), ...NO_STORE }) });
+    }
+
+    if (pathname === '/admin' || pathname === '/api/admin/logs' || pathname === '/api/admin/asset') {
+      const wait = await lockedOut(env, 'admin', ip, AUTH_FAIL_LIMIT);
+      if (wait) return tooManyResp(wait);
+      const status = await adminAuth(request, env);
+      if (status !== 'ok') {
+        if (status === 'bad') await bumpCounter(env, 'admin', ip, AUTH_FAIL_WINDOW);
+        if (pathname === '/admin') return htmlResp(renderAdminLoginPage(), 401, NO_STORE);
+        return jsonResp({ error: 'Unauthorized' }, 401, NO_STORE);
       }
 
       if (pathname === '/api/admin/asset') {
-        if (request.method !== 'PUT') {
-          return jsonResp({ error: 'Method not allowed' }, 405);
-        }
+        if (request.method !== 'PUT') return jsonResp({ error: 'Method not allowed' }, 405);
         const key = (request.headers.get('X-Asset-Key') || '').trim();
         if (!key.startsWith('asset:') || resolveAssetKey('/' + key.slice(6)) !== key) {
           return jsonResp({ error: 'Invalid asset key' }, 400);
         }
         const lenHeader = Number(request.headers.get('Content-Length') || 0);
-        if (lenHeader > 1048576) {
-          return jsonResp({ error: 'Asset too large' }, 413);
-        }
+        if (lenHeader > 1048576) return jsonResp({ error: 'Asset too large' }, 413);
         const buf = await request.arrayBuffer();
-        if (buf.byteLength > 1048576) {
-          return jsonResp({ error: 'Asset too large' }, 413);
-        }
-        const contentType = request.headers.get('Content-Type') || guessContentType(key);
+        if (buf.byteLength > 1048576) return jsonResp({ error: 'Asset too large' }, 413);
+        // Never trust the client's Content-Type: a .js key served as text/html would be an XSS vector
+        const contentType = guessContentType(key);
         await env.PHONICS_DATA.put(key, buf, { metadata: { contentType } });
         console.log(JSON.stringify({ event: 'asset_uploaded', key, bytes: buf.byteLength }));
         return jsonResp({ ok: true, key, bytes: buf.byteLength });
       }
 
       if (pathname === '/api/admin/logs') {
-        if (request.method === 'GET') {
-          const data = await loadAdminData(env);
-          return jsonResp(data);
-        }
-        return jsonResp({ error: 'Method not allowed' }, 405);
+        if (request.method !== 'GET') return jsonResp({ error: 'Method not allowed' }, 405);
+        return jsonResp(await loadAdminData(env), 200, NO_STORE);
       }
 
-      const data = await loadAdminData(env);
-      return htmlResp(renderAdminDashboardHtml(data));
+      return htmlResp(renderAdminDashboardHtml(await loadAdminData(env)), 200, NO_STORE);
     }
 
-    // 2. Family passcode login endpoints
+    // 2. Family passcode sign-in and sign-out
     if (pathname === '/auth/login' && request.method === 'POST') {
-      let submittedCode = '';
-      let kid = '';
-      const ct = request.headers.get('Content-Type') || '';
-      if (ct.includes('application/json')) {
-        try {
-          const body = await request.json();
-          submittedCode = typeof body.code === 'string' ? body.code.trim() : '';
-          kid = typeof body.kid === 'string' ? body.kid.trim().slice(0, 20) : '';
-        } catch (_) {}
-      } else {
-        try {
-          const form = await request.formData();
-          submittedCode = String(form.get('code') || '').trim();
-          kid = String(form.get('kid') || '').trim().slice(0, 20);
-        } catch (_) {}
+      const wait = await lockedOut(env, 'family', ip, AUTH_FAIL_LIMIT);
+      if (wait) return tooManyResp(wait);
+      const form = await readForm(request);
+      const submittedCode = typeof form.code === 'string' ? form.code.trim() : '';
+      const kid = typeof form.kid === 'string' ? form.kid.trim().slice(0, 20) : '';
+      const isJson = (request.headers.get('Content-Type') || '').includes('application/json');
+
+      if (env.FAMILY_CODE && submittedCode && (await timingSafeEqualStrings(submittedCode, env.FAMILY_CODE))) {
+        const token = await issueToken(env.FAMILY_CODE, 'family', FAMILY_SESSION_SECONDS);
+        const cookie = makeCookie(FAMILY_COOKIE, token, FAMILY_SESSION_SECONDS);
+        const dest = kid ? `/?kid=${encodeURIComponent(kid)}` : '/';
+        if (isJson) return jsonResp({ ok: true, redirect: dest }, 200, { 'Set-Cookie': cookie, ...NO_STORE });
+        return new Response(null, { status: 302, headers: withSecHeaders({ Location: dest, 'Set-Cookie': cookie, ...NO_STORE }) });
       }
 
-      if (env.FAMILY_CODE && (await timingSafeEqualStrings(submittedCode, env.FAMILY_CODE))) {
-        const cookieVal = await sha256Hex(`${env.FAMILY_CODE}:family`);
+      await bumpCounter(env, 'family', ip, AUTH_FAIL_WINDOW);
+      if (isJson) return jsonResp({ ok: false, error: 'Incorrect family passcode' }, 401, NO_STORE);
+      return htmlResp(renderPasscodePage('Oops, wrong passcode! Please try again.', kid), 401, NO_STORE);
+    }
+
+    if (pathname === '/auth/logout' && request.method === 'POST') {
+      return new Response(null, { status: 302, headers: withSecHeaders({ Location: '/', 'Set-Cookie': clearCookie(FAMILY_COOKIE), ...NO_STORE }) });
+    }
+
+    // One-tap family link: /?code=<FAMILY_CODE>&kid=<Name>. Convenient, but the
+    // code ends up in browser history, so it can be switched off with
+    // DISABLE_MAGIC_LINK="true". The redirect strips it from the address bar.
+    const codeParam = url.searchParams.get('code');
+    if (pathname === '/' && codeParam && env.DISABLE_MAGIC_LINK !== 'true') {
+      const wait = await lockedOut(env, 'family', ip, AUTH_FAIL_LIMIT);
+      if (wait) return tooManyResp(wait);
+      if (env.FAMILY_CODE && (await timingSafeEqualStrings(codeParam.trim(), env.FAMILY_CODE))) {
+        const token = await issueToken(env.FAMILY_CODE, 'family', FAMILY_SESSION_SECONDS);
+        const kid = (url.searchParams.get('kid') || '').trim().slice(0, 20);
         const dest = kid ? `/?kid=${encodeURIComponent(kid)}` : '/';
-        if (ct.includes('application/json')) {
-          return jsonResp({ ok: true, redirect: dest }, 200, {
-            'Set-Cookie': makeCookie('phonics_auth', cookieVal, 60 * 60 * 24 * 30, '/')
-          });
-        }
         return new Response(null, {
           status: 302,
-          headers: withSecHeaders({
-            Location: dest,
-            'Set-Cookie': makeCookie('phonics_auth', cookieVal, 60 * 60 * 24 * 30, '/')
-          })
+          headers: withSecHeaders({ Location: dest, 'Set-Cookie': makeCookie(FAMILY_COOKIE, token, FAMILY_SESSION_SECONDS), ...NO_STORE })
         });
       }
-
-      if (ct.includes('application/json')) {
-        return jsonResp({ ok: false, error: 'Incorrect family passcode' }, 401);
-      }
-      return htmlResp(renderPasscodePage('Oops, wrong passcode! Please try again.', kid), 401);
+      await bumpCounter(env, 'family', ip, AUTH_FAIL_WINDOW);
     }
 
-    // 1-click magic link ?code=<FAMILY_CODE>&kid=<Name>
-    const codeParam = url.searchParams.get('code');
-    if (pathname === '/' && codeParam && env.FAMILY_CODE && (await timingSafeEqualStrings(codeParam.trim(), env.FAMILY_CODE))) {
-      const cookieVal = await sha256Hex(`${env.FAMILY_CODE}:family`);
-      const kid = (url.searchParams.get('kid') || '').trim().slice(0, 20);
-      const dest = kid ? `/?kid=${encodeURIComponent(kid)}` : '/';
-      return new Response(null, {
-        status: 302,
-        headers: withSecHeaders({
-          Location: dest,
-          'Set-Cookie': makeCookie('phonics_auth', cookieVal, 60 * 60 * 24 * 30, '/')
-        })
-      });
-    }
-
-    // 3. Require family auth for API & static assets
-    if (!(await isFamilyAuthorized(request, env))) {
+    // 3. Everything else needs a family session
+    const famWait = await lockedOut(env, 'family', ip, AUTH_FAIL_LIMIT);
+    if (famWait) return tooManyResp(famWait);
+    const fam = await familyAuth(request, env);
+    if (fam !== 'ok') {
+      if (fam === 'bad') await bumpCounter(env, 'family', ip, AUTH_FAIL_WINDOW);
       if (pathname === '/' || pathname === '/index.html') {
         const kid = (url.searchParams.get('kid') || '').trim().slice(0, 20);
-        return htmlResp(renderPasscodePage('', kid), 200);
+        return htmlResp(renderPasscodePage('', kid), 200, NO_STORE);
       }
       return jsonResp({ error: 'Unauthorized' }, 401);
     }
 
-    // 4. Private telemetry sync endpoint
+    // 4. Private telemetry sync, rate limited to protect the KV write quota
     if (pathname === '/api/log') {
-      if (request.method === 'POST') {
-        return handlePostLog(request, env);
-      }
-      return jsonResp({ error: 'Method not allowed' }, 405);
+      if (request.method !== 'POST') return jsonResp({ error: 'Method not allowed' }, 405);
+      const used = await bumpCounter(env, 'log', ip, LOG_WRITE_WINDOW);
+      if (used.count > LOG_WRITE_LIMIT) return tooManyResp(Math.max(1, used.resetAt - Math.floor(Date.now() / 1000)));
+      return handlePostLog(request, env);
     }
 
-    // 5. Serve static game files & voice audio
+    // 5. Static game files & voice audio
     const assetKey = resolveAssetKey(pathname);
     if (assetKey && (request.method === 'GET' || request.method === 'HEAD')) {
       return serveAsset(request, env, assetKey);

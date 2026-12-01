@@ -33,9 +33,12 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
 
 
-def start_static_server() -> tuple[socketserver.TCPServer, int]:
+def start_static_server() -> tuple[http.server.ThreadingHTTPServer, int]:
     handler = functools.partial(QuietHandler, directory=str(ROOT))
-    server = socketserver.TCPServer(("127.0.0.1", 0), handler)
+    # Threaded: Chrome opens several parallel (and speculative) connections, and a
+    # single-threaded server would block on an idle one until navigation timed out.
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server.daemon_threads = True
     port = server.server_address[1]
     t = threading.Thread(target=server.serve_forever, daemon=True)
     t.start()

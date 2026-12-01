@@ -49,3 +49,7 @@ On macOS, `jsc tests/unit/test_phonics.js` still works. Both suites run on every
 ## License
 
 [MIT](LICENSE)
+
+## Security
+
+How this project is secured, its known limits, and how to report a vulnerability privately: [SECURITY.md](SECURITY.md).
