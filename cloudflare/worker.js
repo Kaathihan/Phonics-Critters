@@ -381,7 +381,7 @@ async function loadAdminData(env) {
 
 function renderAdminDashboardHtml(data) {
   const cardsHtml = data.profiles.length === 0
-    ? '<div class="empty">No play sessions synced yet. Once your niece or cousin plays online, their progress appears here automatically!</div>'
+    ? '<div class="empty">No play sessions synced yet. Once someone plays online, their progress appears here automatically!</div>'
     : data.profiles.map((entry) => {
         const rep = entry.report || {};
         const p = rep.player || {};
