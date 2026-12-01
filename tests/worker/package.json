@@ -3,5 +3,5 @@
   "private": true,
   "type": "module",
   "scripts": { "test": "node --test worker.security.test.mjs" },
-  "devDependencies": { "miniflare": "3.20250718.3" }
+  "devDependencies": { "miniflare": "4.20260730.0" }
 }
