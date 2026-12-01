@@ -1,5 +1,7 @@
 # Dependabot version updates. Security updates are enabled separately in
-# Settings -> Advanced Security and open PRs as soon as an advisory lands.
+# Settings -> Advanced Security and open PRs as soon as an advisory lands,
+# including major versions. Routine major upgrades are skipped here on purpose:
+# they are planned work (breaking changes), not something to merge on autopilot.
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -13,6 +15,9 @@ updates:
         update-types: ["minor", "patch"]
     commit-message:
       prefix: "deps"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
@@ -24,3 +29,6 @@ updates:
         update-types: ["minor", "patch"]
     commit-message:
       prefix: "deps"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
