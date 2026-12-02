@@ -62,3 +62,13 @@ Build **Phonics Critters!**, a companion offline-first browser game for pre-read
 ## Update 2026-12-01 (late): Stage 1 Label Alignment
 - **`index.html`**: Updated Stage 1 `<option value="1">` label to `Stage 1: Sound It Out (CVC)` to match `js/curriculum.js`.
 - **Verified**: `jsc tests/unit/test_phonics.js` and `PYTHONDONTWRITEBYTECODE=1 python3 tests/e2e/run_e2e.py` (5/5 CDP E2E checks, 0 console errors).
+
+---
+
+## Update 2026-12-02: Partial Gemini 3.8 Flash TTS Upgrade (`Kore`, 17/42 clips)
+- Upgraded `17/42` `.m4a` clips in `audio/voice/` using Gemini 3.8 Flash TTS (`Kore`): `welcome`, `oops`, `yay_1`, `yay_2`, `yay_3`, `hatched`, `new_style`, `power_up`, and `letter_A`–`letter_I`.
+- Hit Free Tier daily request quota (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`, `limit: 10`) on `letter_J`.
+- **Next**: Once quota resets (or with a paid-tier key), finish the remaining `25` clips (`letter_J`–`letter_Z`, `cvc_*`) via:
+  ```bash
+  python3 scripts/upgrade_voices_ai.py --pace 21 --skip welcome,oops,yay_1,yay_2,yay_3,hatched,new_style,power_up,letter_A,letter_B,letter_C,letter_D,letter_E,letter_F,letter_G,letter_H,letter_I
+  ```
