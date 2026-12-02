@@ -65,10 +65,10 @@ Build **Phonics Critters!**, a companion offline-first browser game for pre-read
 
 ---
 
-## Update 2026-12-02: Partial Gemini 3.8 Flash TTS Upgrade (`Kore`, 17/42 clips)
-- Upgraded `17/42` `.m4a` clips in `audio/voice/` using Gemini 3.8 Flash TTS (`Kore`): `welcome`, `oops`, `yay_1`, `yay_2`, `yay_3`, `hatched`, `new_style`, `power_up`, and `letter_A`–`letter_I`.
-- Hit Free Tier daily request quota (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`, `limit: 10`) on `letter_J`.
-- **Next**: Once quota resets (or with a paid-tier key), finish the remaining `25` clips (`letter_J`–`letter_Z`, `cvc_*`) via:
+## Update 2026-12-02: Partial Gemini 3.8 Flash TTS Upgrade (`Kore`, 32/42 clips)
+- Upgraded `32/42` `.m4a` clips in `audio/voice/` using Gemini 3.8 Flash TTS (`Kore`): `welcome`, `oops`, `yay_1`, `yay_2`, `yay_3`, `hatched`, `new_style`, `power_up`, and `letter_A`–`letter_X`.
+- Hit Free Tier daily request quota on `letter_Y` (`10` clips remain: `letter_Y`, `letter_Z`, `cvc_CAT`, `cvc_HAT`, `cvc_BAT`, `cvc_DOG`, `cvc_LOG`, `cvc_SUN`, `cvc_BUG`, `cvc_PIG`).
+- **Next**: Once quota resets (or with one more Free Tier project key), finish the remaining `10` clips via:
   ```bash
-  python3 scripts/upgrade_voices_ai.py --pace 21 --skip welcome,oops,yay_1,yay_2,yay_3,hatched,new_style,power_up,letter_A,letter_B,letter_C,letter_D,letter_E,letter_F,letter_G,letter_H,letter_I
+  python3 scripts/upgrade_voices_ai.py --pace 21 --skip welcome,oops,yay_1,yay_2,yay_3,hatched,new_style,power_up,letter_A,letter_B,letter_C,letter_D,letter_E,letter_F,letter_G,letter_H,letter_I,letter_J,letter_K,letter_L,letter_M,letter_N,letter_O,letter_P,letter_Q,letter_R,letter_S,letter_T,letter_U,letter_V,letter_W,letter_X
   ```
