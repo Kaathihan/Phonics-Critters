@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "phonics-critters",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2024-11-01",
+  "kv_namespaces": [
+    {
+      "binding": "PHONICS_DATA",
+      "id": "<KV_NAMESPACE_ID>"
+    }
+  ]
+}

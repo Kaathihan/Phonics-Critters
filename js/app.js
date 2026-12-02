@@ -157,7 +157,7 @@
         if (card.key === currentRound.target.key) {
           profile.coins += 5;
           var res = Curriculum.recordAnswer(profile, currentRound, true);
-          Telemetry.recordAttempt(profile, currentRound, true);
+          Telemetry.recordAttempt(profile, currentRound, true, card.word || card.key);
           AudioSfx.play('correct');
           spawnConfetti();
 
@@ -185,7 +185,7 @@
           btn.classList.add('is-wrong');
           btn.disabled = true;
           Curriculum.recordAnswer(profile, currentRound, false);
-          Telemetry.recordAttempt(profile, currentRound, false);
+          Telemetry.recordAttempt(profile, currentRound, false, card.word || card.key);
           AudioSfx.play('oops');
           Storage.saveProfile(profile);
           feedbackEl.textContent = 'Try another one!';

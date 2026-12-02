@@ -351,10 +351,27 @@ async function handlePostLog(request, env) {
   return jsonResp({ ok: true, playerKey, receivedAt: nowIso });
 }
 
+function weekStartIso(isoStr) {
+  const d = new Date(isoStr || Date.now());
+  if (Number.isNaN(d.getTime())) return 'unknown';
+  const day = d.getUTCDay();
+  const diff = (day === 0 ? -6 : 1) - day;
+  d.setUTCDate(d.getUTCDate() + diff);
+  return d.toISOString().slice(0, 10);
+}
+
+async function loadAdminNotes(env) {
+  const list = await env.PHONICS_DATA.list({ prefix: 'note:' });
+  const keys = (list.keys || []).slice().sort((a, b) => (a.name < b.name ? 1 : -1)).slice(0, 50);
+  const items = await Promise.all(keys.map(async (k) => (await env.PHONICS_DATA.get(k.name, { type: 'json' })) || null));
+  return items.filter(Boolean);
+}
+
 async function loadAdminData(env) {
-  const [latestList, logList] = await Promise.all([
+  const [latestList, logList, notes] = await Promise.all([
     env.PHONICS_DATA.list({ prefix: 'latest:' }),
-    env.PHONICS_DATA.list({ prefix: 'log:' })
+    env.PHONICS_DATA.list({ prefix: 'log:' }),
+    loadAdminNotes(env)
   ]);
 
   const profiles = await Promise.all(
@@ -364,18 +381,53 @@ async function loadAdminData(env) {
     })
   );
 
-  // Newest log keys first (limited to 30 most recent snapshots)
-  const sortedLogKeys = (logList.keys || []).slice().sort((a, b) => (a.name < b.name ? 1 : -1)).slice(0, 30);
-  const recentSnapshots = await Promise.all(
+  // Newest log keys first (limited to 60 snapshots for weekly rollups)
+  const sortedLogKeys = (logList.keys || []).slice().sort((a, b) => (a.name < b.name ? 1 : -1)).slice(0, 60);
+  const snapshotVals = await Promise.all(
     sortedLogKeys.map(async (k) => {
       const val = await env.PHONICS_DATA.get(k.name, { type: 'json' });
-      return val ? { key: k.name, receivedAt: val.receivedAt, playerKey: val.playerKey, totalEvents: val.report?.skillSummary?.totalEvents || 0 } : null;
+      return val ? { key: k.name, val } : null;
     })
   );
 
+  const recentSnapshots = [];
+  const weekBuckets = Object.create(null);
+  for (const item of snapshotVals) {
+    if (!item) continue;
+    const val = item.val;
+    const sum = val.report?.skillSummary || {};
+    const totalEvents = typeof sum.totalEvents === 'number' ? sum.totalEvents : 0;
+    const acc = typeof sum.overallAccuracyPct === 'number' ? sum.overallAccuracyPct : null;
+    if (recentSnapshots.length < 30) {
+      recentSnapshots.push({ key: item.key, receivedAt: val.receivedAt, playerKey: val.playerKey, totalEvents });
+    }
+    const wk = weekStartIso(val.receivedAt);
+    if (!weekBuckets[wk]) {
+      weekBuckets[wk] = { weekStart: wk, sessions: 0, totalEvents: 0, accSum: 0, accCount: 0, players: {} };
+    }
+    const b = weekBuckets[wk];
+    b.sessions += 1;
+    b.totalEvents += totalEvents;
+    if (acc !== null) { b.accSum += acc; b.accCount += 1; }
+    b.players[val.playerKey || 'sprout'] = true;
+  }
+
+  const weeklyRollups = Object.values(weekBuckets)
+    .sort((a, b) => (a.weekStart < b.weekStart ? 1 : -1))
+    .slice(0, 8)
+    .map((b) => ({
+      weekStart: b.weekStart,
+      sessions: b.sessions,
+      players: Object.keys(b.players),
+      totalEvents: b.totalEvents,
+      avgAccuracyPct: b.accCount > 0 ? Math.round(b.accSum / b.accCount) : null
+    }));
+
   return {
     profiles: profiles.filter(Boolean),
-    recentSnapshots: recentSnapshots.filter(Boolean)
+    recentSnapshots,
+    weeklyRollups,
+    notes
   };
 }
 
@@ -402,6 +454,11 @@ function renderAdminDashboardHtml(data) {
           ? '<li>No prompt events yet.</li>'
           : events.map((ev) => `<li>${ev.correct ? '✅' : '🔁'} <strong>[${escapeHtml(ev.game)}]</strong> ${escapeHtml(ev.prompt)} → ${escapeHtml(ev.chosen)} ${ev.usedTapToCount ? `(👆 ${escapeHtml(ev.tapsCounted)} taps)` : ''}</li>`).join('');
 
+        const struggleSkills = skills.filter((s) => s.accuracyPct < 80).sort((a, b) => a.accuracyPct - b.accuracyPct);
+        const struggleBanner = struggleSkills.length === 0
+          ? ''
+          : `<p class="struggle-note"><strong>Focus areas:</strong> ${struggleSkills.map((s) => `${escapeHtml(s.label)} (${escapeHtml(s.accuracyPct)}%)`).join(', ')}</p>`;
+
         return `
         <section class="profile-card">
           <div class="profile-head">
@@ -417,6 +474,7 @@ function renderAdminDashboardHtml(data) {
               <span class="pill">${sum.overallAccuracyPct !== null && sum.overallAccuracyPct !== undefined ? `${escapeHtml(sum.overallAccuracyPct)}% accuracy` : 'No accuracy yet'}</span>
             </div>
           </div>
+          ${struggleBanner}
           <h3>Skill Breakdown</h3>
           <table>
             <thead><tr><th>Skill</th><th>Score</th><th>Avg Time</th><th>Tap-to-Count</th></tr></thead>
@@ -424,10 +482,20 @@ function renderAdminDashboardHtml(data) {
           </table>
           <div class="two-col">
             <div><h3>Needs Extra Practice</h3><ul>${needsRows}</ul></div>
-            <div><h3>Recent Prompt History</h3><ul>${evRows}</ul></div>
+            <div class="no-print"><h3>Recent Prompt History</h3><ul>${evRows}</ul></div>
           </div>
         </section>`;
       }).join('');
+
+  const rollups = Array.isArray(data.weeklyRollups) ? data.weeklyRollups : [];
+  const rollupRows = rollups.length === 0
+    ? '<tr><td colspan="4">No weekly rollups yet.</td></tr>'
+    : rollups.map((w) => `<tr><td>Week of ${escapeHtml(w.weekStart)}</td><td>${escapeHtml(w.sessions)}</td><td>${escapeHtml(w.totalEvents)}</td><td>${w.avgAccuracyPct !== null ? `${escapeHtml(w.avgAccuracyPct)}%` : '—'}</td></tr>`).join('');
+
+  const notes = Array.isArray(data.notes) ? data.notes : [];
+  const noteRows = notes.length === 0
+    ? '<li>No grown-up observation notes yet.</li>'
+    : notes.map((n) => `<li><strong>[${escapeHtml(String(n.createdAt || '').slice(0, 10))}] ${escapeHtml(n.kid || 'General')}:</strong> ${escapeHtml(n.note)} <em>(${escapeHtml(n.author || 'Family')})</em></li>`).join('');
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -435,13 +503,13 @@ function renderAdminDashboardHtml(data) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow, noarchive">
-  <title>Hoppy Critters — Private Parent Analytics</title>
+  <title>Phonics Critters — Private Parent Analytics</title>
   <style>
     body { margin: 0; padding: 24px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #F4F8FB; color: #2B2D42; }
     .wrap { max-width: 980px; margin: 0 auto; }
     header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
     h1 { margin: 0; font-size: 24px; }
-    .actions { display: flex; gap: 10px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
     .btn { padding: 9px 15px; border-radius: 10px; border: 2px solid #3D314A; background: #FFFDF7; font-weight: 700; text-decoration: none; color: #2B2D42; cursor: pointer; }
     .profile-card { background: #FFFFFF; border: 2px solid #D0D7DE; border-radius: 18px; padding: 20px; margin-bottom: 20px; box-shadow: 0 4px 14px rgba(0,0,0,0.05); }
     .profile-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; border-bottom: 1px solid #EAECEF; padding-bottom: 12px; margin-bottom: 14px; }
@@ -449,28 +517,59 @@ function renderAdminDashboardHtml(data) {
     .sub { color: #5C6274; font-size: 13px; }
     .badges { display: flex; flex-wrap: wrap; gap: 8px; }
     .pill { padding: 4px 10px; border-radius: 999px; background: #FFF3BF; border: 1.5px solid #3D314A; font-weight: 700; font-size: 13px; }
+    .struggle-note { background: #FFF5F5; border-left: 4px solid #FA5252; padding: 8px 12px; border-radius: 8px; margin: 0 0 12px; font-size: 14px; }
     table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 14px; }
     th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #EAECEF; }
     th { background: #F8F9FA; }
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
     ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.6; }
     .empty { background: #FFFFFF; border: 2px dashed #ADB5BD; border-radius: 16px; padding: 28px; text-align: center; color: #5C6274; }
+    .note-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .note-form input, .note-form textarea { padding: 8px 10px; border-radius: 8px; border: 1.5px solid #CED4DA; font-family: inherit; font-size: 14px; }
+    .note-form textarea { flex: 1 1 280px; min-height: 40px; }
     @media (max-width: 720px) { .two-col { grid-template-columns: 1fr; } }
+    @media print { body { background: #fff; padding: 0; } .actions, .no-print, .note-form { display: none !important; } .profile-card { box-shadow: none; break-inside: avoid; } }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
-      <h1>🔒 Hoppy Critters — Private Family Play Logs</h1>
+      <h1>🔒 Phonics Critters — Private Family Play Logs</h1>
       <div class="actions">
         <a class="btn" href="/admin">↻ Refresh</a>
-        <a class="btn" href="/api/admin/logs" download="hoppy-critters-logs.json">⬇ Download JSON</a>
+        <a class="btn" href="/admin/print">🖨️ Print Summary</a>
+        <a class="btn" href="/api/admin/logs" download="phonics-critters-logs.json">⬇ Download JSON</a>
       </div>
     </header>
     ${cardsHtml}
+    <section class="profile-card">
+      <h2>📅 Weekly Rollups</h2>
+      <table>
+        <thead><tr><th>Week</th><th>Synced Sessions</th><th>Prompts Logged</th><th>Avg Accuracy</th></tr></thead>
+        <tbody>${rollupRows}</tbody>
+      </table>
+    </section>
+    <section class="profile-card">
+      <h2>📝 Grown-Up Observations &amp; Notes</h2>
+      <ul>${noteRows}</ul>
+      <form class="note-form no-print" method="POST" action="/api/admin/notes">
+        <input type="text" name="kid" placeholder="Player (optional)" maxlength="24">
+        <input type="text" name="author" placeholder="Your name (optional)" maxlength="24">
+        <textarea name="note" placeholder="Add an observation (e.g., hesitated on 7 - 3, loved the bear story)..." maxlength="2000" required></textarea>
+        <button class="btn" type="submit">Save Note</button>
+      </form>
+    </section>
   </div>
 </body>
 </html>`;
+}
+
+function renderAdminPrintHtml(data) {
+  const html = renderAdminDashboardHtml(data);
+  return html
+    .replace('Private Family Play Logs', 'Printable Progress Summary')
+    .replace('<div class="actions">', '<div class="actions"><span class="sub">Use Cmd+P / Share → Print to save as PDF.</span> <a class="btn" href="/admin">← Back</a><!--')
+    .replace('</header>', '--></header>');
 }
 
 function renderAdminLoginPage(errorMessage = '') {
@@ -556,14 +655,37 @@ export default {
       return new Response(null, { status: 302, headers: withSecHeaders({ Location: '/admin/login', 'Set-Cookie': clearCookie(ADMIN_COOKIE), ...NO_STORE }) });
     }
 
-    if (pathname === '/admin' || pathname === '/api/admin/logs' || pathname === '/api/admin/asset') {
+    if (pathname === '/admin' || pathname === '/admin/print' || pathname === '/api/admin/logs' || pathname === '/api/admin/notes' || pathname === '/api/admin/asset') {
       const wait = await lockedOut(env, 'admin', ip, AUTH_FAIL_LIMIT);
       if (wait) return tooManyResp(wait);
       const status = await adminAuth(request, env);
       if (status !== 'ok') {
         if (status === 'bad') await bumpCounter(env, 'admin', ip, AUTH_FAIL_WINDOW);
-        if (pathname === '/admin') return htmlResp(renderAdminLoginPage(), 401, NO_STORE);
+        if (pathname === '/admin' || pathname === '/admin/print') return htmlResp(renderAdminLoginPage(), 401, NO_STORE);
         return jsonResp({ error: 'Unauthorized' }, 401, NO_STORE);
+      }
+
+      if (pathname === '/api/admin/notes') {
+        if (request.method === 'GET') {
+          return jsonResp({ notes: await loadAdminNotes(env) }, 200, NO_STORE);
+        }
+        if (request.method === 'POST') {
+          const form = await readForm(request);
+          const noteText = typeof form.note === 'string' ? form.note.trim().slice(0, 2000) : '';
+          if (!noteText) return jsonResp({ error: 'Note text is required' }, 400, NO_STORE);
+          const item = {
+            id: `note:${Date.now()}:${crypto.randomUUID()}`,
+            createdAt: new Date().toISOString(),
+            kid: typeof form.kid === 'string' ? form.kid.trim().slice(0, 24) : '',
+            author: typeof form.author === 'string' ? form.author.trim().slice(0, 24) : 'Family',
+            note: noteText
+          };
+          await env.PHONICS_DATA.put(item.id, JSON.stringify(item), { expirationTtl: LOG_TTL_SECONDS });
+          const isJson = (request.headers.get('Content-Type') || '').includes('application/json');
+          if (isJson) return jsonResp({ ok: true, note: item }, 200, NO_STORE);
+          return new Response(null, { status: 302, headers: withSecHeaders({ Location: '/admin', ...NO_STORE }) });
+        }
+        return jsonResp({ error: 'Method not allowed' }, 405, NO_STORE);
       }
 
       if (pathname === '/api/admin/asset') {
@@ -586,6 +708,10 @@ export default {
       if (pathname === '/api/admin/logs') {
         if (request.method !== 'GET') return jsonResp({ error: 'Method not allowed' }, 405);
         return jsonResp(await loadAdminData(env), 200, NO_STORE);
+      }
+
+      if (pathname === '/admin/print') {
+        return htmlResp(renderAdminPrintHtml(await loadAdminData(env)), 200, NO_STORE);
       }
 
       return htmlResp(renderAdminDashboardHtml(await loadAdminData(env)), 200, NO_STORE);

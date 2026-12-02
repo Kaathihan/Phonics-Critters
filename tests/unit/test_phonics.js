@@ -5,6 +5,7 @@ var globalThis = this;
 load(ROOT + '/js/storage.js');
 load(ROOT + '/js/voice.js');
 load(ROOT + '/js/mic.js');
+load(ROOT + '/js/telemetry.js');
 load(ROOT + '/js/curriculum.js');
 
 function assert(cond, msg) {
@@ -39,5 +40,12 @@ assert(hatch.hatched === true && p.unlockedCritters.length === 2, 'Prize Machine
 var acc = Storage.unlockNextAccessory(p);
 assert(acc.unlocked === true && p.selectedAccessory === 'crown', 'unlocks cosmetic accessory');
 assert(typeof PhonicsGames.Mic.isSupported === 'function', 'Mic helper loaded');
+
+// Skill-level struggle analytics in Telemetry
+var missRound = { mode: 'sound_blend', target: { key: 'CAT' }, displayHint: 'CAT' };
+Curriculum.recordAnswer(p, missRound, false);
+PhonicsGames.Telemetry.recordAttempt(p, missRound, false, 'HAT');
+var summary = PhonicsGames.Telemetry.buildSkillSummary(p);
+assert(summary.needsPractice.some(function (n) { return n.prompt === 'Word CAT' && n.misses >= 1; }), 'tracks missed CVC words');
 
 print('ALL PHONICS UNIT TESTS PASSED!');

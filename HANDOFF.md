@@ -38,6 +38,15 @@ Build **Phonics Critters!**, a companion offline-first browser game for pre-read
 
 ---
 
+## Update 2026-12-01 (evening): Struggle Analytics, Notes, Rollups, Print View & Deploy Prep
+- Fixed `hoppy-critters-logs.json` → `phonics-critters-logs.json` in `cloudflare/worker.js`.
+- Upgraded `js/telemetry.js` & `js/app.js` to send `skillSummary` (per-mode breakdown + `needsPractice` for missed letter sounds & CVC words) to `/api/log`.
+- Added `GET/POST /api/admin/notes`, **Weekly Rollups**, **Skill-Level Struggle Analytics**, and **Printable Progress Summary** (`GET /admin/print` + `@media print` CSS) to `cloudflare/worker.js`.
+- Added `wrangler.example.jsonc` template (zero real IDs).
+- **Not yet deployed**: ask user before deploying updated `cloudflare/worker.js` and `js/telemetry.js`/`js/app.js` to Cloudflare.
+
+---
+
 ## Update 2026-12-01: security hardening (Worker v2)
 - **Auth:** session cookies are now `__Host-phonics_auth` / `__Host-phonics_admin` holding `v1.<expiry>.<HMAC>` tokens (signed with `FAMILY_CODE` / `ADMIN_TOKEN`; rotating a secret logs everyone out). Family sessions last 30 days, admin 12 hours. **Old cookies stop working after redeploy: family members enter the passcode once.**
 - **Admin login moved** from `/admin?token=` (removed: leaked into history/logs) to a POST form at `/admin/login`. `Authorization: Bearer` still works for `scripts/deploy_assets.py`.
