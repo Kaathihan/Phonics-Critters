@@ -40,6 +40,12 @@ assert(hatch.hatched === true && p.unlockedCritters.length === 2, 'Prize Machine
 var acc = Storage.unlockNextAccessory(p);
 assert(acc.unlocked === true && p.selectedAccessory === 'crown', 'unlocks cosmetic accessory');
 assert(typeof PhonicsGames.Mic.isSupported === 'function', 'Mic helper loaded');
+assert(PhonicsGames.Mic.matchesTarget('B', { stage: 0, target: { key: 'B', word: 'Bear' } }) === true, 'Mic matches exact letter');
+assert(PhonicsGames.Mic.matchesTarget('buh', { stage: 0, target: { key: 'B', word: 'Bear' } }) === true, 'Mic matches letter sound');
+assert(PhonicsGames.Mic.matchesTarget('C', { stage: 0, target: { key: 'B', word: 'Bear' } }) === false, 'Mic rejects wrong letter');
+assert(PhonicsGames.Mic.matchesTarget('apple', { stage: 0, target: { key: 'P', word: 'Panda' } }) === false, 'Mic rejects unrelated word containing target letter');
+assert(PhonicsGames.Mic.matchesTarget('cat', { stage: 1, target: { key: 'CAT', word: 'CAT' } }) === true, 'Mic matches CVC word');
+assert(PhonicsGames.Mic.matchesTarget('dog', { stage: 1, target: { key: 'CAT', word: 'CAT' } }) === false, 'Mic rejects wrong CVC word');
 
 // Skill-level struggle analytics in Telemetry
 var missRound = { mode: 'sound_blend', target: { key: 'CAT' }, displayHint: 'CAT' };

@@ -15,6 +15,9 @@
   var audioUnlocked = false;
   var particles = [];
   var critterHop = 0;
+  var critterWobble = 0;
+  var roundSolved = false;
+  var micBonusAwarded = false;
 
   function spawnConfetti() {
     var colors = ['#ff6b6b', '#ffd43b', '#51cf66', '#339af0', '#cc5de8'];
@@ -55,16 +58,18 @@
 
       var critter = Storage.getCritterById(profile.selectedCritter);
       var acc = Storage.getAccessoryById(profile.selectedAccessory);
-      var bounce = Math.abs(Math.sin(t * 3.2)) * 12 + critterHop * 22;
+      var bounce = critterWobble > 0 ? 0 : Math.abs(Math.sin(t * 3.2)) * 12 + critterHop * 22;
+      var wobbleX = critterWobble > 0 ? Math.sin(critterWobble * 28) * 10 * critterWobble : 0;
       if (critterHop > 0) critterHop = Math.max(0, critterHop - 0.04);
+      if (critterWobble > 0) critterWobble = Math.max(0, critterWobble - 0.045);
 
       ctx.save();
       ctx.textAlign = 'center';
       ctx.font = '60px sans-serif';
-      ctx.fillText(critter.emoji, 140, h - 30 - bounce);
+      ctx.fillText(critter.emoji, 140 + wobbleX, h - 30 - bounce);
       if (acc.emoji) {
         ctx.font = '32px sans-serif';
-        ctx.fillText(acc.emoji, 140, h - 78 - bounce);
+        ctx.fillText(acc.emoji, 140 + wobbleX, h - 78 - bounce);
       }
       ctx.restore();
 
@@ -117,12 +122,19 @@
     var micFill = document.getElementById('pc-mic-fill');
 
     if (stopMic) { stopMic(); stopMic = null; }
-    if (micFill) micFill.style.width = '0%';
+    roundSolved = false;
+    micBonusAwarded = false;
+    critterWobble = 0;
+    if (micFill) {
+      micFill.style.width = '0%';
+      micFill.className = 'pc-mic-fill';
+    }
     if (micRow) micRow.hidden = !PhonicsGames.Mic.isSupported();
 
     emojiEl.textContent = currentRound.displayEmoji;
     promptEl.textContent = currentRound.displayHint;
     feedbackEl.textContent = '';
+    feedbackEl.className = 'pc-feedback';
     choicesEl.innerHTML = '';
 
     if (tilesEl) {
@@ -152,9 +164,12 @@
       btn.setAttribute('data-choice-key', card.key);
       btn.textContent = card.label;
       btn.addEventListener('click', function () {
+        if (roundSolved) return;
         audioUnlocked = true;
         Voice.unlock();
         if (card.key === currentRound.target.key) {
+          roundSolved = true;
+          btn.classList.add('is-correct');
           profile.coins += 5;
           var res = Curriculum.recordAnswer(profile, currentRound, true);
           Telemetry.recordAttempt(profile, currentRound, true, card.word || card.key);
@@ -178,17 +193,20 @@
           Storage.saveProfile(profile);
           Telemetry.flushRemote(profile);
           updateHeader();
+          feedbackEl.className = 'pc-feedback is-correct';
           feedbackEl.textContent = msg;
           Voice.speakClipsOrText([clip], msg);
           setTimeout(renderRound, 1250);
         } else {
           btn.classList.add('is-wrong');
           btn.disabled = true;
+          critterWobble = 1;
           Curriculum.recordAnswer(profile, currentRound, false);
           Telemetry.recordAttempt(profile, currentRound, false, card.word || card.key);
           AudioSfx.play('oops');
           Storage.saveProfile(profile);
-          feedbackEl.textContent = 'Try another one!';
+          feedbackEl.className = 'pc-feedback is-wrong';
+          feedbackEl.textContent = 'Oops! Try another one!';
           Voice.speakClipsOrText(['oops'], 'Oops! Try another one!');
         }
       });
@@ -267,19 +285,52 @@
       var micFill = document.getElementById('pc-mic-fill');
       var feedbackEl = document.getElementById('pc-feedback');
       if (stopMic) stopMic();
-      stopMic = PhonicsGames.Mic.listenForLoudSound(
-        function (pct) { if (micFill) micFill.style.width = pct + '%'; },
-        function () {
-          if (stopMic) stopMic();
-          profile.coins += 2;
+      if (micFill) {
+        micFill.style.width = '20%';
+        micFill.className = 'pc-mic-fill';
+      }
+      feedbackEl.className = 'pc-feedback';
+      feedbackEl.textContent = 'Listening... say "' + currentRound.target.key + '"!';
+      stopMic = PhonicsGames.Mic.listenForTarget(currentRound, {
+        onLevel: function (pct) { if (micFill) micFill.style.width = pct + '%'; },
+        onMatch: function () {
+          if (stopMic) { stopMic(); stopMic = null; }
+          if (micFill) micFill.className = 'pc-mic-fill is-correct';
           AudioSfx.play('correct');
           spawnConfetti();
-          Storage.saveProfile(profile);
-          updateHeader();
-          feedbackEl.textContent = 'Awesome voice! +2 🪙';
+          if (!micBonusAwarded) {
+            micBonusAwarded = true;
+            profile.coins += 2;
+            Storage.saveProfile(profile);
+            updateHeader();
+            feedbackEl.className = 'pc-feedback is-correct';
+            feedbackEl.textContent = 'Great! You said ' + currentRound.target.key + '! +2 🪙';
+          } else {
+            feedbackEl.className = 'pc-feedback is-correct';
+            feedbackEl.textContent = 'Great! You said ' + currentRound.target.key + '!';
+          }
         },
-        function () { feedbackEl.textContent = 'Tap mode ready!'; }
-      );
+        onMismatch: function (heard) {
+          if (stopMic) { stopMic(); stopMic = null; }
+          if (micFill) micFill.className = 'pc-mic-fill is-wrong';
+          critterWobble = 1;
+          AudioSfx.play('oops');
+          feedbackEl.className = 'pc-feedback is-wrong';
+          feedbackEl.textContent = heard
+            ? 'Heard "' + heard + '" — try saying "' + currentRound.target.key + '"!'
+            : 'Oops! Try saying "' + currentRound.target.key + '"!';
+          Voice.speakClipsOrText(['oops'], 'Oops! Try saying ' + currentRound.target.key + '!');
+        },
+        onUnavailable: function (reason) {
+          if (stopMic) { stopMic(); stopMic = null; }
+          if (micFill) micFill.className = 'pc-mic-fill';
+          feedbackEl.className = 'pc-feedback';
+          feedbackEl.textContent =
+            reason === 'not-allowed' || reason === 'service-not-allowed'
+              ? 'Mic permission needed — tap the answer!'
+              : "Didn't catch that — tap 🎤 and try again!";
+        }
+      });
     });
 
     var modal = document.getElementById('pc-grownup-modal');

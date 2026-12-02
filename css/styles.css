@@ -129,7 +129,25 @@ body {
   50% { transform: translateY(-6px); }
 }
 .pc-choice-btn:active { transform: scale(0.96); }
-.pc-choice-btn.is-wrong { opacity: 0.42; animation: none; }
+.pc-choice-btn.is-correct {
+  background: #ebfbee;
+  border-color: #51cf66;
+  color: #2b8a3e;
+  transform: scale(1.05);
+}
+.pc-choice-btn.is-wrong {
+  background: #fff5f5;
+  border-color: #ff8787;
+  color: #c92a2a;
+  opacity: 0.72;
+  animation: pc-wobble 0.36s ease;
+}
+@keyframes pc-wobble {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-7px); }
+  50% { transform: translateX(7px); }
+  75% { transform: translateX(-4px); }
+}
 .pc-prize-row { margin: 10px 0; }
 .pc-prize-btn {
   border: none;
@@ -161,16 +179,20 @@ body {
 .pc-mic-fill {
   height: 100%;
   width: 0%;
-  background: #51cf66;
-  transition: width 0.08s linear;
+  background: #4dabf7;
+  transition: width 0.08s linear, background-color 0.15s ease;
 }
+.pc-mic-fill.is-correct { background: #51cf66; }
+.pc-mic-fill.is-wrong { background: #ff8787; }
 .pc-feedback {
   min-height: 28px;
   font-size: 18px;
   font-weight: 800;
-  color: #2f9e44;
+  color: #495057;
   margin-top: 8px;
 }
+.pc-feedback.is-correct { color: #2f9e44; }
+.pc-feedback.is-wrong { color: #e03131; }
 .pc-modal {
   position: fixed;
   inset: 0;

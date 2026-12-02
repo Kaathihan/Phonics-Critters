@@ -65,6 +65,8 @@ Build **Phonics Critters!**, a companion offline-first browser game for pre-read
 
 ---
 
-## Update 2026-12-02: Complete Gemini 3.8 Flash TTS Upgrade (`Kore`, 42/42 clips)
-- Upgraded all `42/42` `.m4a` clips in `audio/voice/` using Gemini 3.8 Flash TTS (`Kore`): `welcome`, `oops`, `yay_1`–`yay_3`, `hatched`, `new_style`, `power_up`, `letter_A`–`letter_Z`, and `cvc_CAT`/`HAT`/`BAT`/`DOG`/`LOG`/`SUN`/`BUG`/`PIG`.
+## Update 2026-12-02: Complete Gemini 3.8 Flash TTS Upgrade (`Kore`, 42/42 clips) & Mic/Wrong-Answer Fixes
+- Upgraded all `42/42` `.m4a` clips in `audio/voice/` using Gemini 3.8 Flash TTS (`Kore`).
+- **Wrong-answer feedback (`css/styles.css`, `js/app.js`)**: Added `.is-wrong` coral/red styling + `pc-wobble` shake on wrong choices, `.pc-feedback.is-wrong` red text (`Oops! Try another one!`), horizontal critter wobble (pausing happy bounce), and `roundSolved` click lock.
+- **Speech-verified Mic (`js/mic.js`, `js/app.js`)**: Replaced volume-only detection with Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`) verification (`matchesTarget`) against A–Z letter names/sounds/words and CVC words, rejecting unrelated speech with red/oops feedback and hiding the mic row in browsers without `SpeechRecognition`.
 - Verified with `jsc tests/unit/test_phonics.js` and `PYTHONDONTWRITEBYTECODE=1 python3 tests/e2e/run_e2e.py` (5/5 CDP E2E checks, 0 console errors), and deployed all `51/51` assets to Cloudflare KV (`PHONICS_DATA`).
