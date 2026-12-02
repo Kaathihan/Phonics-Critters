@@ -55,4 +55,10 @@ Build **Phonics Critters!**, a companion offline-first browser game for pre-read
 - **Fixed stored XSS** in the `/admin` dashboard (unescaped numeric telemetry fields) and asset uploads now ignore the client `Content-Type`.
 - New optional var `DISABLE_MAGIC_LINK="true"` turns off `/?code=`.
 - Tests: `cd tests/worker && npm ci && npm test` (12 security tests on workerd via Miniflare; run in CI).
-- **Not yet deployed**: redeploy `cloudflare/worker.js` to the live Worker to pick this up.
+- **Deployed (2026-12-01)**: Worker v2 (`cloudflare/worker.js`) + KV assets deployed to Cloudflare Workers (`51/51` assets).
+
+---
+
+## Update 2026-12-01 (late): Stage 1 Label Alignment
+- **`index.html`**: Updated Stage 1 `<option value="1">` label to `Stage 1: Sound It Out (CVC)` to match `js/curriculum.js`.
+- **Verified**: `jsc tests/unit/test_phonics.js` and `PYTHONDONTWRITEBYTECODE=1 python3 tests/e2e/run_e2e.py` (5/5 CDP E2E checks, 0 console errors).
