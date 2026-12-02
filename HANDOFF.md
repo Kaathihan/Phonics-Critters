@@ -65,10 +65,6 @@ Build **Phonics Critters!**, a companion offline-first browser game for pre-read
 
 ---
 
-## Update 2026-12-02: Partial Gemini 3.8 Flash TTS Upgrade (`Kore`, 32/42 clips)
-- Upgraded `32/42` `.m4a` clips in `audio/voice/` using Gemini 3.8 Flash TTS (`Kore`): `welcome`, `oops`, `yay_1`, `yay_2`, `yay_3`, `hatched`, `new_style`, `power_up`, and `letter_A`–`letter_X`.
-- Hit Free Tier daily request quota on `letter_Y` (`10` clips remain: `letter_Y`, `letter_Z`, `cvc_CAT`, `cvc_HAT`, `cvc_BAT`, `cvc_DOG`, `cvc_LOG`, `cvc_SUN`, `cvc_BUG`, `cvc_PIG`).
-- **Next**: Once quota resets (or with one more Free Tier project key), finish the remaining `10` clips via:
-  ```bash
-  python3 scripts/upgrade_voices_ai.py --pace 21 --skip welcome,oops,yay_1,yay_2,yay_3,hatched,new_style,power_up,letter_A,letter_B,letter_C,letter_D,letter_E,letter_F,letter_G,letter_H,letter_I,letter_J,letter_K,letter_L,letter_M,letter_N,letter_O,letter_P,letter_Q,letter_R,letter_S,letter_T,letter_U,letter_V,letter_W,letter_X
-  ```
+## Update 2026-12-02: Complete Gemini 3.8 Flash TTS Upgrade (`Kore`, 42/42 clips)
+- Upgraded all `42/42` `.m4a` clips in `audio/voice/` using Gemini 3.8 Flash TTS (`Kore`): `welcome`, `oops`, `yay_1`–`yay_3`, `hatched`, `new_style`, `power_up`, `letter_A`–`letter_Z`, and `cvc_CAT`/`HAT`/`BAT`/`DOG`/`LOG`/`SUN`/`BUG`/`PIG`.
+- Verified with `jsc tests/unit/test_phonics.js` and `PYTHONDONTWRITEBYTECODE=1 python3 tests/e2e/run_e2e.py` (5/5 CDP E2E checks, 0 console errors), and deployed all `51/51` assets to Cloudflare KV (`PHONICS_DATA`).
