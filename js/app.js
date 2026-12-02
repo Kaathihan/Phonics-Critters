@@ -136,6 +136,7 @@
     feedbackEl.textContent = '';
     feedbackEl.className = 'pc-feedback';
     choicesEl.innerHTML = '';
+    choicesEl.setAttribute('data-target-key', currentRound.target.key);
 
     if (tilesEl) {
       tilesEl.innerHTML = '';

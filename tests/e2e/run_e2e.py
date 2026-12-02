@@ -60,8 +60,7 @@ def main() -> int:
             for _ in range(3):
                 cdp.eval_js("""
                     (() => {
-                      const hint = (document.getElementById('pc-story-prompt').textContent || '').trim();
-                      const targetLetter = hint.charAt(0).toUpperCase();
+                      const targetLetter = (document.getElementById('pc-choices').getAttribute('data-target-key') || '').trim();
                       const btn = Array.from(document.querySelectorAll('.pc-choice-btn'))
                         .find(b => b.getAttribute('data-choice-key') === targetLetter);
                       if (btn) btn.click();

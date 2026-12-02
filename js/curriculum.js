@@ -37,8 +37,8 @@
     { word: 'HAT', letters: ['H', 'A', 'T'], sounds: ['huh', 'ah', 'tuh'], family: '-at', emoji: '🎩' },
     { word: 'BAT', letters: ['B', 'A', 'T'], sounds: ['buh', 'ah', 'tuh'], family: '-at', emoji: '🦇' },
     { word: 'DOG', letters: ['D', 'O', 'G'], sounds: ['duh', 'aw', 'guh'], family: '-og', emoji: '🐶' },
-    { word: 'LOG', letters: ['L', 'O', 'G'], sounds: ['lll', 'aw', 'guh'], family: '-og', emoji: '🪵' },
-    { word: 'SUN', letters: ['S', 'U', 'N'], sounds: ['sss', 'uh', 'nnn'], family: '-un', emoji: '☀️' },
+    { word: 'LOG', letters: ['L', 'O', 'G'], sounds: ['luh', 'aw', 'guh'], family: '-og', emoji: '🪵' },
+    { word: 'SUN', letters: ['S', 'U', 'N'], sounds: ['suh', 'uh', 'nuh'], family: '-un', emoji: '☀️' },
     { word: 'BUG', letters: ['B', 'U', 'G'], sounds: ['buh', 'uh', 'guh'], family: '-ug', emoji: '🐞' },
     { word: 'PIG', letters: ['P', 'I', 'G'], sounds: ['puh', 'ih', 'guh'], family: '-ig', emoji: '🐷' }
   ];
@@ -77,7 +77,7 @@
         }),
         soundTiles: soundTiles,
         displayEmoji: '✨',
-        displayHint: st === 1 ? 'Tap each letter to sound it out!' : 'Family ' + targetWord.family + ' — ' + targetWord.word,
+        displayHint: st === 1 ? 'Tap each letter to sound it out!' : 'Family ' + targetWord.family + ' — tap the picture!',
         voiceClip: 'cvc_' + targetWord.word,
         spokenPrompt: 'Sound it out! ' + blendStr + '... That makes ' + targetWord.word + '! Tap the ' + targetWord.word + '!'
       };
@@ -105,7 +105,7 @@
       }),
       soundTiles: [{ letter: target.letter, sound: target.sound }],
       displayEmoji: target.emoji,
-      displayHint: target.word + ' (' + target.sound + ')',
+      displayHint: '🔊 Tap the letter that makes this sound!',
       voiceClip: 'letter_' + target.letter,
       spokenPrompt: target.word + ' starts with the ' + target.sound + ' sound! Tap the letter that says ' + target.sound + '!'
     };

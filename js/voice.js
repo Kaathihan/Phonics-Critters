@@ -96,13 +96,34 @@
     return p;
   }
 
+  function pickBestVoice() {
+    try {
+      if (!root.speechSynthesis || typeof root.speechSynthesis.getVoices !== 'function') return null;
+      var voices = root.speechSynthesis.getVoices() || [];
+      var preferred = ['samantha', 'ava', 'allison', 'google us english', 'aria', 'jenny', 'karen', 'siri'];
+      for (var p = 0; p < preferred.length; p++) {
+        for (var i = 0; i < voices.length; i++) {
+          var v = voices[i];
+          if (v && v.name && v.name.toLowerCase().indexOf(preferred[p]) !== -1) return v;
+        }
+      }
+      for (var j = 0; j < voices.length; j++) {
+        if (voices[j] && /^en[-_]?US/i.test(voices[j].lang || '')) return voices[j];
+      }
+    } catch (_) {}
+    return null;
+  }
+
   function speakTextFallback(text) {
     if (!enabled) return false;
     if (typeof root.speechSynthesis === 'undefined' || typeof root.SpeechSynthesisUtterance !== 'function') return false;
     try {
       var u = new root.SpeechSynthesisUtterance(String(text || ''));
-      u.rate = 0.94;
-      u.pitch = 1.04;
+      var best = pickBestVoice();
+      if (best) u.voice = best;
+      u.lang = 'en-US';
+      u.rate = 0.88;
+      u.pitch = 1.08;
       root.speechSynthesis.speak(u);
       return true;
     } catch (_) {
